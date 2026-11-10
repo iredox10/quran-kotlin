@@ -29,6 +29,14 @@ class PlannerViewModel @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context
 ) : ViewModel() {
 
+    suspend fun selectPlannerForResume(planId: String, day: Int): Boolean = plannerMutationMutex.withLock {
+        refreshPlannerData()
+        val plan = _allPlans.value.firstOrNull { it.id == planId && it.assignments.any { a -> a.dayNumber == day } }
+            ?: return@withLock false
+        persistActivePlan(plan)
+        true
+    }
+
     /** Notification links must never reopen a different plan or a completed portion. */
     suspend fun prepareReminderTarget(key: String): Int? = plannerMutationMutex.withLock {
         refreshPlannerData()
@@ -392,7 +400,7 @@ class PlannerViewModel @Inject constructor(
         if (page !in assignment.pageStart..assignment.pageEnd) return
         if (plan.lastReadPage != page) setLastReadPosition(page)
         viewModelScope.launch {
-            val chapter = _chapters.value.firstOrNull { page in it.pagesStart..it.pagesEnd } ?: return@launch
+            val chapter = (_chapters.value.ifEmpty { repository.getChaptersFlow().firstOrNull().orEmpty() }).firstOrNull { page in it.pagesStart..it.pagesEnd } ?: return@launch
             repository.addRecentlyRead(chapter.id, chapter.nameSimple, pageNumber = page,
                 plannerId = plan.id, plannerDay = dayNumber)
         }

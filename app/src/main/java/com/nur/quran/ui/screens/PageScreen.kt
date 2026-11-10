@@ -60,6 +60,8 @@ fun PageScreen(
     onBackClick: () -> Unit,
     onNavigateToPage: (Int) -> Unit = {}
 ) {
+    val wordAction = com.nur.quran.ui.components.rememberWordAction()
+    var selectedTajweedRule by remember { mutableStateOf<TajweedRule?>(null) }
     // Read during composition so completion invalidates the initial loading pane.
     val uiState = viewModel.uiState.collectAsState().value
     val tafsirState by viewModel.tafsirState.collectAsState()
@@ -347,8 +349,9 @@ fun PageScreen(
                                     onAddToCollection = { /* Collections not implemented in page view */ },
                                     onWordClick = { word ->
                                         // Tap to translate — Room-first word tooltip.
-                                        selectedWordForTooltip = word
+                                        if (wordAction == "translation") { selectedTajweedRule = null; selectedWordForTooltip = word }
                                     },
+                                    onTajweedClick = { if (wordAction == "tajweed") { selectedWordForTooltip = null; selectedTajweedRule = it } },
                                     onLoadFootnote = { viewModel.getFootnote(it) },
                                     arabicFontScale = arabicFontScale,
                                     translationFontScale = translationFontScale,
@@ -417,6 +420,7 @@ fun PageScreen(
         }
 
         // ─── Word Tooltip ─── (tap to translate; data comes from Room offline)
+        selectedTajweedRule?.let { rule -> TajweedRuleBottomSheet(rule = rule, onDismiss = { selectedTajweedRule = null }) }
         selectedWordForTooltip?.let { word ->
             WordTranslationTooltipDrawer(
                 word = word,

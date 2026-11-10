@@ -980,7 +980,9 @@ class QuranRepository @Inject constructor(
             )
             quranDao.pruneRecentlyRead()
             context.getSharedPreferences("ReaderResume", android.content.Context.MODE_PRIVATE)
-                .edit().putString("plannerId", plannerId).putInt("plannerDay", plannerDay ?: 1).putLong("timestamp", readAt).apply()
+                .edit().putString("plannerId", plannerId).putInt("plannerDay", plannerDay ?: 1).putLong("timestamp", readAt)
+                .putInt("chapterId", chapterId).putString("chapterName", chapterName)
+                .putInt("pageNumber", pageNumber ?: 0).apply()
         }
     }
 

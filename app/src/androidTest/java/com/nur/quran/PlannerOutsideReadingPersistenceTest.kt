@@ -53,10 +53,14 @@ class PlannerOutsideReadingPersistenceTest {
                 assertEquals("outside-fixture", repository.getAllPlans().single { it.id == fixture.id }.outsideReadings.keys.single())
                 assertEquals(fixture.id, prefs.getString("plannerId", null))
                 assertEquals(2, prefs.getInt("plannerDay", 0))
+                assertEquals(3, prefs.getInt("pageNumber", 0))
+                assertTrue(prefs.getInt("chapterId", 0) > 0)
             }
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 lateinit var vm: PlannerViewModel
                 scenario.onActivity { vm = ViewModelProvider(it)[PlannerViewModel::class.java] }
+                assertTrue(withContext(Dispatchers.Main) { vm.selectPlannerForResume(fixture.id, 2) })
+                assertFalse(withContext(Dispatchers.Main) { vm.selectPlannerForResume("missing-plan", 2) })
                 await { vm.activePlan.value?.id == fixture.id }
                 val restored = vm.activePlan.value!!
                 assertEquals(240L, PlannerHistory.summarize(restored, emptyMap()).totalSeconds)

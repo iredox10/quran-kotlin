@@ -22,7 +22,8 @@ internal fun rememberNativeReadingResume(editionId: String): RecentlyReadEntity?
     }
     val item by produceState<RecentlyReadEntity?>(null, editionId, page) {
         value = withContext(Dispatchers.IO) {
-            val timestamp = prefs.getLong("${editionId}_timestamp", System.currentTimeMillis())
+            val timestamp = prefs.getLong("${editionId}_timestamp", 0L)
+            if (timestamp <= 0L) return@withContext null
             when (editionId) {
                 "warsh", "qaloon" -> NarrationMushaf.entries.first { it.id == editionId }.ayahs(context)
                     .firstOrNull { page in it.pages }?.let { RecentlyReadEntity(it.surah, it.surahName, timestamp = timestamp, pageNumber = page) }

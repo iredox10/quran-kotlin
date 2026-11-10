@@ -1,6 +1,7 @@
 package com.nur.quran
 
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -164,6 +165,7 @@ class MainActivity : ComponentActivity() {
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             val navController = rememberNavController()
+            val resumeScope = rememberCoroutineScope()
 
             LaunchedEffect(pendingReminder) {
                 pendingReminder?.let { (key, outside) ->
@@ -226,12 +228,13 @@ class MainActivity : ComponentActivity() {
                                     navController.navigate(Screen.SurahDetail.createRoute(chapterId, verseKey))
                                 },
                                 onResumePlanner = { planId, day ->
-                                    val plan = plannerViewModel.allPlans.value.find { it.id == planId }
-                                    if (plan != null && plan.assignments.any { it.dayNumber == day }) {
-                                        plannerViewModel.switchActivePlan(planId)
-                                        navController.navigate(Screen.PlannerReaderDetail.createRoute(day))
-                                        true
-                                    } else false
+                                    navController.navigate(Screen.Planner.route) { launchSingleTop = true }
+                                    resumeScope.launch {
+                                        if (plannerViewModel.selectPlannerForResume(planId, day)) {
+                                            navController.navigate(Screen.PlannerReaderDetail.createRoute(day)) { launchSingleTop = true }
+                                        }
+                                    }
+                                    true
                                 },
                                 onPageClick = { pageNum ->
                                     navController.navigate(Screen.PageDetail.createRoute(pageNum))

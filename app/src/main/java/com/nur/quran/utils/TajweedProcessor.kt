@@ -55,8 +55,6 @@ object TajweedProcessor {
         var cleaned = html
             .replace("\u0672", "\u0670")
             .replace("\u25cc", "")
-            .replace("<[^>]+>\\s*[مۘۙۚۛۜ]\\s*</[^>]+>".toRegex(), "")
-            .replace("<(span|tajweed|rule)\\s+class=['\"]?[^'\">]*['\"]?>\\s*[مۘۙۚۛۜ]\\s*</(span|tajweed|rule)>".toRegex(), "")
             .replace("<rule ", "<tajweed ")
             .replace("</rule>", "</tajweed>")
             .replace("<(span|tajweed|rule)\\s+class=['\"]?end['\"]?>.*?</(span|tajweed|rule)>".toRegex(), "")
@@ -86,10 +84,7 @@ object TajweedProcessor {
                     rawSegments.add(RawSegment(cleanText, null))
                 }
             }
-            val tagText = tag.text.trim()
-            if (tagText != "م" && tagText != "ۘ" && tagText != "ۙ" && tagText != "ۚ" && tagText != "ۛ" && tagText != "ۜ") {
-                rawSegments.add(RawSegment(tag.text, tag.className))
-            }
+            rawSegments.add(RawSegment(tag.text, tag.className))
             lastIndex = tag.end
         }
 
@@ -267,6 +262,32 @@ object TajweedProcessor {
             if (tBase >= 0 && tBase < tajweedBaseToSeg.size) {
                 val segIdx = tajweedBaseToSeg[tBase].segIdx
                 charRules[i] = segs[segIdx].className
+            }
+        }
+
+        val source = segs.joinToString("") { it.text }
+        val sourceSegment = segs.flatMapIndexed { index, segment -> List(segment.text.length) { index } }
+        val sourceBases = source.indices.filter { stripDiacritics(source[it].toString()).isNotEmpty() }
+        val plainBases = plain.indices.filter { stripDiacritics(plain[it].toString()).isNotEmpty() }
+        for (base in plainBases.indices) {
+            val targetBase = baseAlignment.getOrElse(base) { -1 }
+            if (targetBase !in sourceBases.indices) continue
+            val pStart = plainBases[base]
+            val pEnd = plainBases.getOrNull(base + 1) ?: plain.length
+            val tStart = sourceBases[targetBase]
+            val tEnd = sourceBases.getOrNull(targetBase + 1) ?: source.length
+            val used = mutableSetOf(tStart)
+            for (p in pStart until pEnd) {
+                val sourceIndex = if (p == pStart) tStart else {
+                    val found = (tStart + 1 until tEnd).firstOrNull { it !in used && source[it] == plain[p] }
+                    if (found != null) used.add(found)
+                    found
+                }
+                if (sourceIndex != null) {
+                    val segment = segs[sourceSegment[sourceIndex]]
+                    charRules[p] = segment.className
+                    charColors[p] = TAJWEED_COLORS[segment.className] ?: defaultColor
+                }
             }
         }
 

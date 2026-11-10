@@ -251,11 +251,24 @@ fun HomeScreen(
                 is HomeUiState.Success -> {
                     val chapters = state.chapters
                     val latestRead = recentlyRead.firstOrNull()
-                    val resumeSource = context.getSharedPreferences("ReaderResume", Context.MODE_PRIVATE)
-                    val latestIsPlanner = latestRead != null && resumeSource.getString("plannerId", null) != null &&
-                        resumeSource.getLong("timestamp", -1L) == latestRead.timestamp
-                    val lastRead = if (latestIsPlanner && latestRead!!.timestamp > (nativeResume?.timestamp ?: 0L)) latestRead
-                        else nativeResume ?: latestRead
+                    val resumeSource = remember(context) { context.getSharedPreferences("ReaderResume", Context.MODE_PRIVATE) }
+                    var resumeRevision by remember { mutableIntStateOf(0) }
+                    DisposableEffect(resumeSource) {
+                        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> resumeRevision++ }
+                        resumeSource.registerOnSharedPreferenceChangeListener(listener)
+                        onDispose { resumeSource.unregisterOnSharedPreferenceChangeListener(listener) }
+                    }
+                    val plannerResume = remember(resumeRevision, latestRead) {
+                        if (resumeSource.getString("plannerId", null) == null) null
+                        else {
+                            val chapterId = resumeSource.getInt("chapterId", 0)
+                            if (chapterId > 0) com.nur.quran.data.db.entities.RecentlyReadEntity(
+                                chapterId, resumeSource.getString("chapterName", "").orEmpty(),
+                                timestamp = resumeSource.getLong("timestamp", 0), pageNumber = resumeSource.getInt("pageNumber", 0).takeIf { it > 0 })
+                            else latestRead?.takeIf { it.timestamp == resumeSource.getLong("timestamp", -1) }
+                        }
+                    }
+                    val lastRead = listOfNotNull(plannerResume, nativeResume, latestRead).maxByOrNull { it.timestamp }
                     val browseItems = remember(browseMode, chapters, searchQuery, nativeIndex) {
                         filterBrowseItems(buildBrowseItems(browseMode, chapters, context, nativeIndex), searchQuery)
                     }

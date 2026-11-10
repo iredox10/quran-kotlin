@@ -1263,11 +1263,11 @@ fun SurahScreen(
                                     onShareClick = { shareVerseDialogTarget = verse },
                                     onAddToCollection = { collectionVerse = verse },
                                     onWordClick = { word ->
-                                        if (wordTapBehavior != "none") {
+                                        if (wordTapBehavior == "translation") {
                                             selectedWordForTooltip = word
                                         }
                                     },
-                                    onTajweedClick = { selectedTajweedRule = it },
+                                    onTajweedClick = { if (wordTapBehavior == "tajweed") { selectedWordForTooltip = null; selectedTajweedRule = it } },
                                     onLoadFootnote = { id -> viewModel.getFootnoteText(id) },
                                     isMemorizeModeEnabled = isMemorizeModeEnabled,
                                     isMemorized = verse.verseKey in memorizedAyahs,
@@ -1289,11 +1289,11 @@ fun SurahScreen(
                                     isTajweedEnabled = isTajweedEffective,
                                     mushafId = currentMushaf.id,
                                     onWordClick = { word ->
-                                        if (wordTapBehavior != "none") {
+                                        if (wordTapBehavior == "translation") {
                                             selectedWordForTooltip = word
                                         }
                                     },
-                                    onTajweedClick = { selectedTajweedRule = it },
+                                    onTajweedClick = { if (wordTapBehavior == "tajweed") { selectedWordForTooltip = null; selectedTajweedRule = it } },
                                     arabicFontScale = arabicFontScale,
                                     lineHeightMultiplier = lineHeightMultiplier,
                                     fontFamilyArabic = fontFamilyArabic,

@@ -151,6 +151,7 @@ fun PlannerReaderScreen(
     val readerScrollWhilePlaying by surahViewModel.scrollWhilePlaying.collectAsState()
 
     // Mushaf-aware rendering (web parity: script/tajweed follow the mushaf)
+    val wordAction = com.nur.quran.ui.components.rememberWordAction()
     val isTajweedEffective by surahViewModel.isTajweedEffective.collectAsState()
     val currentMushaf by surahViewModel.currentMushaf.collectAsState()
     val currentTranslationId by surahViewModel.currentTranslationId.collectAsState()
@@ -374,7 +375,7 @@ fun PlannerReaderScreen(
         if (neighbors.isNotEmpty()) surahViewModel.prefetchAdjacentPages(neighbors)
     }
 
-    LaunchedEffect(currentPage, dayNumber) {
+    LaunchedEffect(currentPage, dayNumber, activePlan?.id, chapters) {
         plannerViewModel.recordPlannerResume(dayNumber, currentPage)
     }
 
@@ -898,8 +899,8 @@ fun PlannerReaderScreen(
                                     mushaf = currentMushaf,
                                     activeAudioVerseKey = playingVerseKey,
                                     assignedVerseKeys = assignedVerseKeys,
-                                    onWordClick = { word -> selectedWordForTooltip = word },
-                                    onTajweedClick = { selectedTajweedRule = it },
+                                    onWordClick = { word -> if (wordAction == "translation") { selectedTajweedRule = null; selectedWordForTooltip = word } },
+                                    onTajweedClick = { if (wordAction == "tajweed") { selectedWordForTooltip = null; selectedTajweedRule = it } },
                                     arabicFontScale = arabicFontScale,
                                     fontFamilyArabic = fontFamilyArabic,
                                     selectedArabicFontName = selectedArabicFontName
@@ -925,8 +926,8 @@ fun PlannerReaderScreen(
                                     tajweedMap = tajweedMap,
                                     isTajweedEnabled = isTajweedEffective,
                                     mushafId = currentMushaf.id,
-                                    onWordClick = { word -> selectedWordForTooltip = word },
-                                    onTajweedClick = { selectedTajweedRule = it },
+                                    onWordClick = { word -> if (wordAction == "translation") { selectedTajweedRule = null; selectedWordForTooltip = word } },
+                                    onTajweedClick = { if (wordAction == "tajweed") { selectedWordForTooltip = null; selectedTajweedRule = it } },
                                     arabicFontScale = arabicFontScale,
                                     fontFamilyArabic = fontFamilyArabic,
                                     selectedArabicFontName = selectedArabicFontName
@@ -1029,8 +1030,8 @@ fun PlannerReaderScreen(
                                         },
                                         onShareClick = { verseToShare = verse },
                                         onAddToCollection = { collectionVerse = verse },
-                                        onWordClick = { word -> selectedWordForTooltip = word },
-                                        onTajweedClick = { selectedTajweedRule = it },
+                                        onWordClick = { word -> if (wordAction == "translation") { selectedTajweedRule = null; selectedWordForTooltip = word } },
+                                        onTajweedClick = { if (wordAction == "tajweed") { selectedWordForTooltip = null; selectedTajweedRule = it } },
                                         onLoadFootnote = { id -> surahViewModel.getFootnoteText(id) },
                                         arabicFontScale = arabicFontScale,
                                         translationFontScale = translationFontScale,

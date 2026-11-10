@@ -50,6 +50,7 @@ fun TajweedAndroidText(
     textAlign: Int = Gravity.RIGHT,
     justified: Boolean = false
 ) {
+    val action = rememberWordAction()
     val context = LocalContext.current
     val typeface = remember(selectedArabicFontName) {
         arabicTypeface(context, selectedArabicFontName)
@@ -61,12 +62,13 @@ fun TajweedAndroidText(
         segments.map { segment -> segment.copy(colorHex = com.nur.quran.utils.DarkReaderPalette.color(
             if (segment.ruleClass == "end") "#B8924A" else segment.colorHex, dark)) }
     }
-    val spannable = remember(text, wordRanges, segments, isInteractive) {
+    val spannable = remember(text, wordRanges, segments, isInteractive, action) {
         buildTajweedSpannable(
             text = text,
             wordRanges = wordRanges,
             segments = segments,
             isInteractive = isInteractive,
+            action = action,
             onWordClick = { wordClick.value(it) },
             onTajweedClick = { tajweedClick.value(it) }
         )
@@ -149,11 +151,12 @@ private fun arabicTypeface(context: Context, fontName: String): Typeface {
     }
 }
 
-private fun buildTajweedSpannable(
+internal fun buildTajweedSpannable(
     text: String,
     wordRanges: List<Pair<IntRange, Int>>,
     segments: List<TajweedSegment>,
     isInteractive: Boolean,
+    action: String,
     onWordClick: (Int) -> Unit,
     onTajweedClick: (String) -> Unit
 ): SpannableString {
@@ -166,7 +169,7 @@ private fun buildTajweedSpannable(
         if (end <= start) continue
         val isEndRule = seg.ruleClass == "end"
         val rule = seg.ruleClass
-        if (isInteractive && !rule.isNullOrBlank() && !isEndRule) {
+        if (isInteractive && action == "tajweed" && !rule.isNullOrBlank() && !isEndRule) {
             sp.setSpan(
                 TajweedTapTarget { onTajweedClick(rule) },
                 start, end,
@@ -175,17 +178,11 @@ private fun buildTajweedSpannable(
         }
     }
 
-    if (isInteractive) {
+    if (isInteractive && action == "translation") {
         for ((range, wordIndex) in wordRanges) {
             val start = range.first.coerceIn(0, text.length)
             val end = range.last.coerceIn(start, text.length)
             if (end <= start) continue
-            // Word taps lose to tajweed-rule taps on overlapping positions
-            val overlapsRule = sorted.any { seg ->
-                (seg.ruleClass != null && seg.ruleClass != "end") &&
-                    seg.start < end && seg.end > start
-            }
-            if (overlapsRule) continue
             sp.setSpan(
                 TajweedTapTarget { onWordClick(wordIndex) },
                 start, end,
@@ -198,7 +195,7 @@ private fun buildTajweedSpannable(
 }
 
 /** Metadata only: CharacterStyle/ClickableSpan would split the ligature's shaping run. */
-private class TajweedTapTarget(val onClick: () -> Unit)
+internal class TajweedTapTarget(val onClick: () -> Unit)
 
 /**
  * Touch listener that differentiates between a single tap (to trigger ClickableSpans)

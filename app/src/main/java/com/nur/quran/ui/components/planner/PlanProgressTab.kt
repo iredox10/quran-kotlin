@@ -43,7 +43,6 @@ fun PlanProgressTab(
     onReadAssignment: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val today = remember { PlannerEngine.formatPlannerDate() }
     val exportContext = LocalContext.current
     var selectedDayNumber by remember(planner.id) { mutableStateOf<Int?>(null) }
     val selectedAssignment = planner.assignments.firstOrNull { it.dayNumber == selectedDayNumber }

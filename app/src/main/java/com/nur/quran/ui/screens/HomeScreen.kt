@@ -166,7 +166,20 @@ fun HomeScreen(
         }
     }
     // Page-visit analytics (feeds the tour visit thresholds, like the web app)
-    LaunchedEffect(Unit) { viewModel.recordHomeVisit() }
+    LaunchedEffect(Unit) {
+        viewModel.recordHomeVisit()
+        viewModel.refreshIfDayChanged()
+    }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshIfDayChanged()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Tour target tracking: each targeted section records its window rect here.
     val targetRects = remember { mutableStateMapOf<String, Rect>() }
@@ -970,7 +983,7 @@ private fun ZeroStateContinueCard(onClick: () -> Unit) {
 
 // ── Weekly Heatmap ("This Week") ────────────────────────────────────────
 @Composable
-private fun WeeklyHeatmapCard(stats: HomeStats) {
+internal fun WeeklyHeatmapCard(stats: HomeStats) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -1000,13 +1013,12 @@ private fun WeeklyHeatmapCard(stats: HomeStats) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 stats.week.forEach { day ->
+                    val hasActivity = day.mins > 0 || day.seconds > 0L
                     val pct = Math.round(day.mins * 100f / stats.weekMax)
-                    // Level thresholds identical to the web app
-                    val level = when {
-                        pct > 80 -> 3 // max
-                        pct > 50 -> 2 // high
-                        pct > 20 -> 1 // med
-                        else -> 0     // low
+                    val level = if (day.mins == 0 && day.seconds > 0L) {
+                        1
+                    } else {
+                        com.nur.quran.ui.components.analytics.getHeatmapLevel(day.mins)
                     }
                     val fillColor = when (level) {
                         3 -> hGreen
@@ -1034,7 +1046,7 @@ private fun WeeklyHeatmapCard(stats: HomeStats) {
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(hBone)
                         ) {
-                            if (day.mins > 0) {
+                            if (hasActivity) {
                                 val fraction = maxOf(15, pct) / 100f
                                 Box(
                                     modifier = Modifier
@@ -1055,7 +1067,7 @@ private fun WeeklyHeatmapCard(stats: HomeStats) {
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = stringResource(R.string.ui_1_sm_830877, day.mins),
+                            text = if (day.mins == 0 && day.seconds > 0L) "<1m" else stringResource(R.string.ui_1_sm_830877, day.mins),
                             fontSize = 9.sp,
                             fontFamily = fontFamilyMono,
                             fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Normal,

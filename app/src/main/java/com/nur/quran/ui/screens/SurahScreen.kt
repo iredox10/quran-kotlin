@@ -696,13 +696,9 @@ fun SurahScreen(
         initialPositionRestored = true
     }
 
-    // Reading session duration tracking (web parity: logReadingSession)
-    DisposableEffect(chapterId) {
-        val sessionStartMs = System.currentTimeMillis()
-        onDispose {
-            val durationSec = ((System.currentTimeMillis() - sessionStartMs) / 1000).toInt()
-            viewModel.logReadingSession(durationSec, "reading", chapterId)
-        }
+    // Reading session duration tracking (foreground-only with 30s checkpoints)
+    com.nur.quran.ui.components.TrackReadingSession(key = chapterId) { durationSec ->
+        viewModel.logReadingSession(durationSec, "reading", chapterId)
     }
 
     // Save scroll position per surah (web: surahScrollPositions)

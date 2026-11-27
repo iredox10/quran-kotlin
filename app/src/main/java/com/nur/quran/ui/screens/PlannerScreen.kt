@@ -65,6 +65,7 @@ fun PlannerScreen(
 
     var showSettingsDrawer by remember { mutableStateOf(false) }
     var viewMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (activePlan != null) "dashboard" else "intention") }
+    var didAutoOpenDashboard by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(activePlan != null) }
     var currentTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(PlannerTab.TODAY) }
 
     // Dialog state
@@ -80,18 +81,19 @@ fun PlannerScreen(
     val plannerListState = rememberLazyListState()
 
     // Auto-rebalance prompt guard (web parity: Planner.jsx#L687-L695)
-    var hasCheckedRebalance by remember { mutableStateOf(false) }
+    var hasCheckedRebalance by remember(activePlan?.id) { mutableStateOf(false) }
 
     LaunchedEffect(activePlan) {
-        if (activePlan != null && viewMode == "intention" && allPlans.isNotEmpty()) {
+        if (!didAutoOpenDashboard && activePlan != null && viewMode == "intention" && allPlans.isNotEmpty()) {
+            didAutoOpenDashboard = true
             viewMode = "dashboard"
         }
     }
 
     // Web parity: auto-show rebalance modal when overdue days exist on dashboard load
-    LaunchedEffect(activePlan, viewMode) {
+    LaunchedEffect(activePlan, viewMode, todayStr) {
         if (!hasCheckedRebalance && viewMode == "dashboard" && activePlan != null) {
-            val overview = PlannerEngine.getPlannerOverview(activePlan!!)
+            val overview = PlannerEngine.getPlannerOverview(activePlan!!, todayStr)
             val firstIncompleteDate = overview?.firstIncomplete?.date
             if (firstIncompleteDate != null && firstIncompleteDate < todayStr) {
                 showRebalanceDialog = true
@@ -103,7 +105,7 @@ fun PlannerScreen(
     Column(modifier = Modifier.fillMaxSize().background(hWhite)) {
         // Top Global Navbar
         TopNavbar(
-            title = "Quran Nur",
+            title = stringResource(R.string.app_name),
             subTitle = stringResource(R.string.planner_planner),
             onThemeToggle = {
                 isDarkThemeGlobal = !isDarkThemeGlobal

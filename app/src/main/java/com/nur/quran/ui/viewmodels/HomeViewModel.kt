@@ -26,10 +26,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 
 sealed class HomeUiState {
@@ -39,7 +39,7 @@ sealed class HomeUiState {
 }
 
 /** One column of the "This Week" heatmap, mirroring the web app's weekData entries. */
-data class WeekDay(val label: String, val mins: Int, val isToday: Boolean)
+data class WeekDay(val label: String, val mins: Int, val isToday: Boolean, val seconds: Long = 0L)
 
 /** Aggregated reading stats shown on Home, computed exactly like the web app. */
 data class HomeStats(
@@ -203,8 +203,21 @@ class HomeViewModel @Inject constructor(
     val collections: StateFlow<List<CollectionEntity>> = repository.getCollectionsFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val stats: StateFlow<HomeStats> = repository.getReadingSessionsFlow()
-        .map { sessions -> computeStats(sessions) }
+    private val currentDay = MutableStateFlow(LocalDate.now().toString())
+
+    fun refreshIfDayChanged() {
+        val today = LocalDate.now().toString()
+        if (currentDay.value != today) {
+            currentDay.value = today
+        }
+    }
+
+    val stats: StateFlow<HomeStats> = combine(
+        repository.getReadingSessionsFlow(),
+        currentDay
+    ) { sessions, _ ->
+        HomeStatsCalculator.compute(sessions)
+    }
         .flowOn(kotlinx.coroutines.Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeStats())
 
@@ -284,36 +297,57 @@ class HomeViewModel @Inject constructor(
         _browseMode.value = mode
     }
 
-    // ─── Stats computation (ported from the web app's Home.jsx) ─────────
+    // ─── Stats computation ──────────────────────────────────────────────
+}
 
-    private fun computeStats(sessions: List<ReadingSessionEntity>): HomeStats {
-        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val today = fmt.format(Date())
+internal object HomeStatsCalculator {
+    fun sessionLocalDateKey(
+        session: ReadingSessionEntity,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): String = if (session.timestamp > 0L) {
+        Instant.ofEpochMilli(session.timestamp).atZone(zone).toLocalDate().toString()
+    } else {
+        session.date
+    }
 
-        val todayMinutes = Math.round(
-            sessions.filter { it.date == today }.sumOf { it.duration } / 60.0f
-        ).toInt()
+    private fun weekdayLabel(dayOfWeek: DayOfWeek): String = when (dayOfWeek) {
+        DayOfWeek.SUNDAY -> "Sun"
+        DayOfWeek.MONDAY -> "Mon"
+        DayOfWeek.TUESDAY -> "Tue"
+        DayOfWeek.WEDNESDAY -> "Wed"
+        DayOfWeek.THURSDAY -> "Thu"
+        DayOfWeek.FRIDAY -> "Fri"
+        DayOfWeek.SATURDAY -> "Sat"
+    }
 
-        val totalHours = String.format(Locale.US, "%.1f", sessions.sumOf { it.duration } / 3600.0)
+    fun compute(
+        sessions: List<ReadingSessionEntity>,
+        today: LocalDate = LocalDate.now(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ): HomeStats {
+        val secondsByDay = HashMap<String, Long>()
+        var totalSeconds = 0L
+        for (session in sessions) {
+            val dayKey = sessionLocalDateKey(session, zone)
+            secondsByDay[dayKey] = (secondsByDay[dayKey] ?: 0L) + session.duration
+            totalSeconds += session.duration
+        }
 
-        // Streak: consecutive days with at least one session, counting back from today
-        // (or yesterday if today has none yet)
-        val uniqueDays = sessions.map { it.date }.toSet()
-        val streak = computeStreak(uniqueDays, fmt)
+        val todayKey = today.toString()
+        val todayMinutes = Math.round((secondsByDay[todayKey] ?: 0L) / 60.0f)
+        val totalHours = String.format(java.util.Locale.US, "%.1f", totalSeconds / 3600.0)
+        val streak = computeStreak(secondsByDay.keys, today)
 
-        // Weekly heatmap: last 7 days, oldest first
-        val dayLabels = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
         val week = (6 downTo 0).map { i ->
-            val cal = Calendar.getInstance()
-            cal.add(Calendar.DATE, -i)
-            val ds = fmt.format(cal.time)
-            val dayMins = Math.round(
-                sessions.filter { it.date == ds }.sumOf { it.duration } / 60.0f
-            ).toInt()
+            val date = today.minusDays(i.toLong())
+            val ds = date.toString()
+            val daySeconds = secondsByDay[ds] ?: 0L
+            val dayMins = Math.round(daySeconds / 60.0f)
             WeekDay(
-                label = dayLabels[cal.get(Calendar.DAY_OF_WEEK) - 1],
+                label = weekdayLabel(date.dayOfWeek),
                 mins = dayMins,
-                isToday = i == 0
+                isToday = i == 0,
+                seconds = daySeconds
             )
         }
         val weekMax = maxOf(week.maxOfOrNull { it.mins } ?: 0, 1)
@@ -327,22 +361,19 @@ class HomeViewModel @Inject constructor(
         )
     }
 
-    private fun computeStreak(uniqueDays: Set<String>, fmt: SimpleDateFormat): Int {
+    private fun computeStreak(uniqueDays: Set<String>, today: LocalDate): Int {
         if (uniqueDays.isEmpty()) return 0
-        val newest = uniqueDays.sortedDescending().first()
-        val cal = Calendar.getInstance()
-        val todayStr = fmt.format(cal.time)
-        if (newest != todayStr) {
-            cal.add(Calendar.DATE, -1)
-            if (newest != fmt.format(cal.time)) return 0
+        val todayStr = today.toString()
+        val yesterdayStr = today.minusDays(1).toString()
+        var cursor = when {
+            todayStr in uniqueDays -> today
+            yesterdayStr in uniqueDays -> today.minusDays(1)
+            else -> return 0
         }
         var count = 0
-        for (i in 0 until 365) {
-            val check = Calendar.getInstance()
-            check.add(Calendar.DATE, -i)
-            val ds = fmt.format(check.time)
-            if (ds in uniqueDays) count++
-            else if (i > 0) break
+        while (cursor.toString() in uniqueDays) {
+            count++
+            cursor = cursor.minusDays(1)
         }
         return count
     }

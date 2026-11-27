@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.nur.quran.analytics.AnalyticsStats
 import com.nur.quran.ui.components.NurIcons
 import com.nur.quran.ui.components.analytics.*
-import com.nur.quran.ui.viewmodels.HomeStats
+import com.nur.quran.ui.viewmodels.HomeStatsCalculator
 import com.nur.quran.ui.viewmodels.HomeViewModel
 import com.nur.quran.ui.viewmodels.SurahViewModel
 import java.text.SimpleDateFormat
@@ -65,35 +65,57 @@ fun AnalyticsScreen(
     var logResetGen by remember { mutableIntStateOf(0) }
     var flowRange by remember { mutableStateOf(AnalyticsStats.FlowRange.TODAY) }
 
-    val todayStr = remember {
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    var currentDay by remember { mutableStateOf(java.time.LocalDate.now().toString()) }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    LaunchedEffect(Unit) { homeViewModel.refreshIfDayChanged() }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val nowDay = java.time.LocalDate.now().toString()
+                if (currentDay != nowDay) currentDay = nowDay
+                homeViewModel.refreshIfDayChanged()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val todayStr = currentDay
+
+    val hour = remember(currentDay) { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val greeting = when {
         hour < 12 -> stringResource(R.string.ui_good_morning_06e336)
         hour < 17 -> stringResource(R.string.ui_good_afternoon_6ec55f)
         else -> stringResource(R.string.ui_good_evening_cf4eec)
     }
 
-    // Single-source stats input for AnalyticsStats delegation (web parity).
+    // Normalize session dates to device-local calendar day so UTC-stored sessions
+    // align with local Today/Week/Month ranges and heatmaps.
     val statsSessions = remember(sessions) {
-        sessions.map { AnalyticsStats.Session(it.date, it.duration, it.type, it.chapterId, it.timestamp) }
+        sessions.map {
+            AnalyticsStats.Session(
+                date = HomeStatsCalculator.sessionLocalDateKey(it),
+                durationSec = it.duration,
+                type = it.type,
+                chapterId = it.chapterId,
+                timestamp = it.timestamp
+            )
+        }
     }
 
     // Flow card range filtering (web ActivityFlow parity; charts consume it next).
-    val flowRangeSessions = remember(statsSessions, flowRange) {
+    val flowRangeSessions = remember(statsSessions, flowRange, currentDay) {
         AnalyticsStats.filterByRange(statsSessions, flowRange)
     }
 
     val flowSummary = remember(flowRangeSessions) { AnalyticsStats.summarize(flowRangeSessions) }
-    val flowPrevSec = remember(statsSessions, flowRange) {
+    val flowPrevSec = remember(statsSessions, flowRange, currentDay) {
         val dates = AnalyticsStats.previousRangeKeys(flowRange).toSet()
         statsSessions.filter { it.date in dates }.sumOf { it.durationSec }
     }
 
     // Last-7 yyyy-MM-dd keys for the web-parity weekly total (round AFTER summing raw secs).
-    val last7Keys = remember {
+    val last7Keys = remember(currentDay) {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         (6 downTo 0).map { i ->
             val cal = Calendar.getInstance()
@@ -102,16 +124,12 @@ fun AnalyticsScreen(
         }
     }
 
-    val streak = remember(statsSessions) {
+    val streak = remember(statsSessions, currentDay) {
         AnalyticsStats.streak(statsSessions.map { it.date }.toSet())
     }
 
     val todayTotalMins = remember(statsSessions, todayStr) {
         AnalyticsStats.todayMinutes(statsSessions, todayStr)
-    }
-
-    val allTimeTotalMins = remember(statsSessions) {
-        AnalyticsStats.allTimeMinutes(statsSessions)
     }
 
     val weeklyGoalMins = 180
@@ -130,31 +148,21 @@ fun AnalyticsScreen(
     }
 
     // Web-parity 20-badge engine: stats snapshot -> evaluated badges (board orders them).
-    val achievementStats = remember(statsSessions, recentlyRead) {
+    val achievementStats = remember(statsSessions, recentlyRead, currentDay) {
         AnalyticsStats.computeAchievementStats(statsSessions, recentlyRead.map { it.chapterId })
     }
     val achievementBadges = remember(achievementStats) {
         AnalyticsStats.evaluateAchievements(achievementStats)
     }
 
-    // Dynamic Achievements / Badges (single source: union sessions+recentlyRead, newest first)
-    val achievements = remember(streak, allTimeTotalMins, sessions, recentlyRead) {
-        AnalyticsStats.achievements(
-            streakDays = streak,
-            allTimeMins = allTimeTotalMins,
-            sessionChapterIds = sessions.map { it.chapterId },
-            recentlyReadIds = recentlyRead.map { it.chapterId }
-        ).map { BadgeItem(it.icon, it.title, it.desc) }
-    }
-
     // Heatmap data (35 days = 5 weeks, web parity: Math.round like heatmapData)
-    val heatmap35Days = remember(sessions) {
+    val heatmap35Days = remember(statsSessions, currentDay) {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         (34 downTo 0).map { i ->
             val cal = Calendar.getInstance()
             cal.add(Calendar.DATE, -i)
             val dStr = sdf.format(cal.time)
-            val dayMins = Math.round(sessions.filter { it.date == dStr }.sumOf { it.duration } / 60.0f).toInt()
+            val dayMins = Math.round(statsSessions.filter { it.date == dStr }.sumOf { it.durationSec } / 60.0f).toInt()
             Pair(dStr, dayMins)
         }
     }
@@ -634,103 +642,3 @@ private fun ActivityFlowPeriodTabs(
     }
 }
 
-// ── Weekly Recap ("This Week") — moved from HomeScreen ──────────────────
-// ── Weekly Heatmap ("This Week") ────────────────────────────────────────
-@Composable
-private fun WeeklyHeatmapCard(stats: HomeStats) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = hCream,
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, hBoneDark)
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = NurIcons.BarChart3,
-                    contentDescription = null,
-                    tint = hInk,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.ui_this_week_4e68dc),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = hInk,
-                    fontFamily = fontFamilyUi
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                stats.week.forEach { day ->
-                    val pct = Math.round(day.mins * 100f / stats.weekMax)
-                    // Level thresholds identical to the web app
-                    val level = when {
-                        pct > 80 -> 3 // max
-                        pct > 50 -> 2 // high
-                        pct > 20 -> 1 // med
-                        else -> 0     // low
-                    }
-                    val fillColor = when (level) {
-                        3 -> hGreen
-                        2 -> hTeal
-                        1 -> hTealSoft
-                        else -> hBoneDark
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = com.nur.quran.i18n.localizedWeekday(day.label),
-                            fontSize = 9.sp,
-                            fontFamily = fontFamilyMono,
-                            letterSpacing = 0.5.sp,
-                            fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Normal,
-                            color = if (day.isToday) hTeal else hInkMuted
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(32.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(hBone)
-                        ) {
-                            if (day.mins > 0) {
-                                val fraction = maxOf(15, pct) / 100f
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .fillMaxHeight(fraction)
-                                        .align(Alignment.BottomCenter)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(fillColor)
-                                        .then(
-                                            if (level == 1) Modifier.border(
-                                                1.dp,
-                                                Color(0x262E4F4A),
-                                                RoundedCornerShape(6.dp)
-                                            ) else Modifier
-                                        )
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.ui_1_sm_830877, day.mins),
-                            fontSize = 9.sp,
-                            fontFamily = fontFamilyMono,
-                            fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Normal,
-                            color = if (day.isToday) hTeal else hInkMuted
-                        )
-                    }
-                }
-            }
-        }
-    }
-}

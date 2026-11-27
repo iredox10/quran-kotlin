@@ -346,6 +346,10 @@ fun PlannerReaderScreen(
                     plannerViewModel.stopPlannerTimerForPlan(timerPlanId, dayNumber, delta.toLong())
                     savedTick = timerTick
                 }
+                if (timerTick != lastBridgedTick) {
+                    plannerViewModel.logPlannerDayToSessions(dayNumber, bridgeChapterId, timerPlanId)
+                    lastBridgedTick = timerTick
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

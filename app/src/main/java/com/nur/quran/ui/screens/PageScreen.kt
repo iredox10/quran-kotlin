@@ -93,12 +93,8 @@ fun PageScreen(
         viewModel.loadPage(pageNumber)
     }
 
-    DisposableEffect(pageNumber) {
-        val sessionStartMs = System.currentTimeMillis()
-        onDispose {
-            val durationSec = ((System.currentTimeMillis() - sessionStartMs) / 1000).toInt()
-            viewModel.logReadingSession(durationSec, "reading", pageNumber)
-        }
+    com.nur.quran.ui.components.TrackReadingSession(key = pageNumber) { durationSec ->
+        viewModel.logReadingSession(durationSec, "reading", pageNumber)
     }
 
     val swipeThreshold = with(LocalDensity.current) { 60.dp.toPx() }

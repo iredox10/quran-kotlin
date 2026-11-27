@@ -431,7 +431,8 @@ class MainActivity : ComponentActivity() {
                             val targetVerseKey = backStackEntry.arguments?.getString("verseKey")
                             PreferredMushafReader(onDismiss = { navController.popBackStack() },
                                 onSelectHafs = surahViewModel::setMushafPreset,
-                                initialSurah = chapterId, hafsVerseKey = targetVerseKey) {
+                                initialSurah = chapterId, hafsVerseKey = targetVerseKey,
+                                onLogSession = { sec -> surahViewModel.logReadingSession(sec, "reading", chapterId) }) {
                             SurahScreen(
                                 viewModel = surahViewModel,
                                 chapterId = chapterId,
@@ -449,7 +450,8 @@ class MainActivity : ComponentActivity() {
                             val pageNum = backStackEntry.arguments?.getString("pageNumber")?.toIntOrNull() ?: 1
                             PreferredMushafReader(onDismiss = { navController.popBackStack() },
                                 onSelectHafs = surahViewModel::setMushafPreset,
-                                initialPage = pageNum) {
+                                initialPage = pageNum,
+                                onLogSession = { sec -> surahViewModel.logReadingSession(sec, "reading", pageNum) }) {
                             PageScreen(
                                 pageNumber = pageNum,
                                 onBackClick = { navController.popBackStack() },

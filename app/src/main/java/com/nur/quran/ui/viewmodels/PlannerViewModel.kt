@@ -134,8 +134,12 @@ class PlannerViewModel @Inject constructor(
     private val plannerMutationMutex = Mutex()
 
     private val plannerPreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        _activePrayers.value = PRAYER_NAMES.filter { it in plannerPrefs.getStringSet("active_prayers", PRAYER_NAMES.toSet()).orEmpty() }
-        _readPreference.value = plannerPrefs.getString("reading_preference", "after") ?: "after"
+        _activePrayers.value = plannerPrefs.getStringSet("active_prayers", null)
+            ?.filter { PRAYER_NAMES.contains(it) }
+            ?.sortedBy { PRAYER_NAMES.indexOf(it) }
+            ?.takeIf { it.isNotEmpty() } ?: PRAYER_NAMES
+        _readPreference.value = plannerPrefs.getString("reading_preference", "after")
+            ?.takeIf { it == "before" || it == "after" || it == "split" } ?: "after"
         _useIntentionPrompt.value = plannerPrefs.getBoolean("show_intention_prompt", true)
     }
 
@@ -373,18 +377,29 @@ class PlannerViewModel @Inject constructor(
      * archiveActivePlan() keeps its signature and delegates here.
      */
     fun archivePlanner(planId: String? = null) {
-        val targetId = planId ?: _activePlannerId.value ?: return
-        val target = _allPlans.value.find { it.id == targetId } ?: _activePlan.value?.takeIf { it.id == targetId } ?: return
-        viewModelScope.launch {
-            // Web parity: archivePlanner stamps archivedAt (`new Date().toISOString()`).
-            val archived = target.copy(
-                archivedAt = PlannerWire.isoFromEpochMs(System.currentTimeMillis())
-            )
-            val updatedArchives = _archivedPlans.value + archived
-            _archivedPlans.value = updatedArchives
-            repository.saveArchivedPlans(updatedArchives)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            plannerMutationMutex.withLock {
+                val targetId = planId ?: _activePlannerId.value ?: return@withLock
+                val target = _allPlans.value.find { it.id == targetId }
+                    ?: _activePlan.value?.takeIf { it.id == targetId }
+                    ?: return@withLock
+                // Web parity: archivePlanner stamps archivedAt (`new Date().toISOString()`).
+                val archived = target.copy(
+                    archivedAt = PlannerWire.isoFromEpochMs(System.currentTimeMillis())
+                )
+                val updatedArchives = _archivedPlans.value.filterNot { it.id == targetId } + archived
+                _archivedPlans.value = updatedArchives
+                repository.saveArchivedPlans(updatedArchives)
 
-            deletePlan(targetId)
+                val updatedAll = _allPlans.value.filter { it.id != targetId }
+                val activeId = _activePlannerId.value.takeIf { id -> updatedAll.any { it.id == id } }
+                    ?: updatedAll.firstOrNull()?.id
+                _allPlans.value = updatedAll
+                _activePlannerId.value = activeId
+                _activePlan.value = updatedAll.find { it.id == activeId }
+                repository.savePlannerSelection(updatedAll, activeId)
+                loadPlanExtras(activeId)
+            }
         }
     }
 
@@ -527,23 +542,26 @@ class PlannerViewModel @Inject constructor(
     }
 
     fun restoreArchivedPlan(planId: String) {
-        val target = _archivedPlans.value.find { it.id == planId } ?: return
-        val updatedArchives = _archivedPlans.value.filter { it.id != planId }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            plannerMutationMutex.withLock {
+                val target = _archivedPlans.value.find { it.id == planId } ?: return@withLock
+                val updatedArchives = _archivedPlans.value.filter { it.id != planId }
+                _archivedPlans.value = updatedArchives
+                repository.saveArchivedPlans(updatedArchives)
 
-        viewModelScope.launch {
-            _archivedPlans.value = updatedArchives
-            repository.saveArchivedPlans(updatedArchives)
-
-            // Restoring drops the archive stamp: the plan is live again.
-            setActivePlan(target.copy(archivedAt = null))
+                // Restoring drops the archive stamp: the plan is live again.
+                persistActivePlan(target.copy(archivedAt = null))
+            }
         }
     }
 
     fun deleteArchivedPlan(planId: String) {
-        val updatedArchives = _archivedPlans.value.filter { it.id != planId }
-        viewModelScope.launch {
-            _archivedPlans.value = updatedArchives
-            repository.saveArchivedPlans(updatedArchives)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            plannerMutationMutex.withLock {
+                val updatedArchives = _archivedPlans.value.filter { it.id != planId }
+                _archivedPlans.value = updatedArchives
+                repository.saveArchivedPlans(updatedArchives)
+            }
         }
     }
 

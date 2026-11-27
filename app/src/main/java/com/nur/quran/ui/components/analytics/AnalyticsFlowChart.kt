@@ -541,7 +541,7 @@ internal fun buildMonotoneCubicPath(points: List<Offset>): Path {
  */
 @Composable
 fun AnalyticsFlowChartForRange(range: AnalyticsStats.FlowRange, sessions: List<AnalyticsStats.Session>) {
-    val keys = remember(range) { AnalyticsStats.rangeKeys(range) }
+    val keys = remember(range, sessions) { AnalyticsStats.rangeKeys(range) }
     val daily = remember(sessions, keys) { AnalyticsStats.bucketByDay(sessions, keys) }
     val hourly = remember(sessions, keys) { AnalyticsStats.bucketByHour(sessions, keys.firstOrNull() ?: "") }
     when (range) {

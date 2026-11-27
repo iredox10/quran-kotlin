@@ -76,6 +76,7 @@ object OnboardingTours {
      * future wiring.
      */
     val KNOWN_TOUR_IDS: Set<String> = (ROWS.map { it.id } + HOME_ADVANCED).toSet()
+    val ROW_IDS: Set<String> = ROWS.map { it.id }.toSet()
 }
 
 /** Onboarding progress state for first-time mobile setup. */
@@ -84,7 +85,7 @@ data class OnboardingState(
     val totalSteps: Int = OnboardingTours.ROWS.size,
     val isDismissed: Boolean = false
 ) {
-    val completedSteps: Int get() = completedTours.size
+    val completedSteps: Int get() = completedTours.count { it in OnboardingTours.ROW_IDS }
 }
 
 @HiltViewModel
@@ -246,7 +247,9 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             repository.getChaptersFlow()
                 .catch { e ->
-                    _uiState.value = HomeUiState.Error(e.message ?: "Unknown Error")
+                    if (_uiState.value !is HomeUiState.Success) {
+                        _uiState.value = HomeUiState.Error(e.message ?: "Unknown Error")
+                    }
                 }
                 .collect { list ->
                     if (list.isEmpty()) {
@@ -260,11 +263,15 @@ class HomeViewModel @Inject constructor(
 
     fun refreshChapters() {
         viewModelScope.launch {
-            _uiState.value = HomeUiState.Loading
+            if (_uiState.value !is HomeUiState.Success) {
+                _uiState.value = HomeUiState.Loading
+            }
             try {
                 repository.refreshChapters()
             } catch (e: Exception) {
-                _uiState.value = HomeUiState.Error(e.message ?: "Failed to refresh chapters")
+                if (_uiState.value !is HomeUiState.Success) {
+                    _uiState.value = HomeUiState.Error(e.message ?: "Failed to refresh chapters")
+                }
             }
         }
     }

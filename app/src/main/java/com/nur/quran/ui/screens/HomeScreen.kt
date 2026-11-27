@@ -199,7 +199,7 @@ fun HomeScreen(
     Column(modifier = Modifier.fillMaxSize().background(hWhite)) {
         // Top Header matching Web App Layout.jsx header
         TopNavbar(
-            title = "Quran Nur",
+            title = stringResource(R.string.app_name),
             onThemeToggle = {
                 isDarkThemeGlobal = !isDarkThemeGlobal
                 context.getSharedPreferences("Settings", Context.MODE_PRIVATE)
@@ -239,13 +239,24 @@ fun HomeScreen(
                             .padding(32.dp),
                         contentAlignment = Alignment.TopCenter
                     ) {
-                        Text(
-                            text = stringResource(R.string.ui_error_fetching_data_please_try_again_later_69594e),
-                            color = hInkMuted,
-                            fontSize = 14.sp,
-                            fontStyle = FontStyle.Italic,
-                            textAlign = TextAlign.Center
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ui_error_fetching_data_please_try_again_later_69594e),
+                                color = hInkMuted,
+                                fontSize = 14.sp,
+                                fontStyle = FontStyle.Italic,
+                                textAlign = TextAlign.Center
+                            )
+                            Button(
+                                onClick = { viewModel.refreshChapters() },
+                                colors = ButtonDefaults.buttonColors(containerColor = hTeal)
+                            ) {
+                                Text(text = stringResource(R.string.ui_retry_9f5cd8), color = Color.White)
+                            }
+                        }
                     }
                 }
                 is HomeUiState.Success -> {
@@ -348,7 +359,13 @@ fun HomeScreen(
 
                     // ─── Weekly Heatmap ───
                     item {
-                        WeeklyHeatmapCard(stats = stats)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { targetRects["stats"] = it.boundsInWindow() }
+                        ) {
+                            WeeklyHeatmapCard(stats = stats)
+                        }
                         Spacer(modifier = Modifier.height(28.dp))
                     }
 
@@ -410,7 +427,14 @@ fun HomeScreen(
                                         recentlyRead.take(6).forEach { item ->
                                             RecentlyReadCard(
                                                 item = item,
-                                                onClick = { onChapterClick(item.chapterId, item.verseKey) }
+                                                onClick = {
+                                                    val page = item.pageNumber
+                                                    if (page != null && item.verseKey == null) {
+                                                        onPageClick(page)
+                                                    } else {
+                                                        onChapterClick(item.chapterId, item.verseKey)
+                                                    }
+                                                }
                                             )
                                         }
                                     }
@@ -584,9 +608,15 @@ fun HomeScreen(
                                     tint = hInkMuted.copy(alpha = 0.4f),
                                     modifier = Modifier.size(36.dp)
                                 )
+                                val modeLabel = when (browseMode) {
+                                    "page" -> stringResource(R.string.ui_page_fb0627)
+                                    "juz" -> stringResource(R.string.ui_juz_b60a3b)
+                                    "hizb" -> stringResource(R.string.ui_hizb_922ec9)
+                                    else -> stringResource(R.string.ui_surah_a9f7c5)
+                                }
                                 Text(
                                     text = if (searchQuery.isNotEmpty()) {
-                                        "No results found for \"$searchQuery\" in $browseMode"
+                                        "No results found for \"$searchQuery\" in $modeLabel"
                                     } else {
                                         "No results matching your search."
                                     },
@@ -843,7 +873,7 @@ private fun ContinueReadingCard(item: RecentlyReadEntity, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                val verseLabel = item.verseKey?.split(":")?.getOrNull(1)?.let { "Verse $it" }
+                val verseLabel = item.verseKey?.split(":")?.getOrNull(1)?.let { stringResource(R.string.ui_verse_1_s_7e45d7, it) }
                     ?: item.pageNumber?.let { stringResource(R.string.ui_page_1_s_6654d7, it) }
                     ?: stringResource(R.string.ui_from_the_beginning_8c8e8d)
                 Text(
@@ -1129,9 +1159,16 @@ private fun RecentlyReadCard(item: RecentlyReadEntity, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            item.verseKey?.split(":")?.getOrNull(1)?.let { verseNum ->
+            val verseNum = item.verseKey?.split(":")?.getOrNull(1)
+            if (verseNum != null) {
                 Text(
                     text = stringResource(R.string.ui_verse_1_s_7e45d7, verseNum),
+                    fontSize = 11.sp,
+                    color = hInkMuted
+                )
+            } else if (item.pageNumber != null) {
+                Text(
+                    text = stringResource(R.string.ui_page_1_s_6654d7, item.pageNumber),
                     fontSize = 11.sp,
                     color = hInkMuted
                 )
@@ -1265,7 +1302,7 @@ private fun buildBrowseItems(mode: String, chapters: List<ChapterEntity>, contex
             val juz = native.juz.lastOrNull { it.page <= n }?.id ?: 1
             BrowseItem("page-$n", context.getString(R.string.ui_page_1_s_6654d7, n),
                 context.getString(R.string.ui_juz_1_s_mushaf_view_98d63e, juz),
-                context.getString(R.string.ui_page_1_s_6654d7, n), "صفحة $n", n, pageNumber = n)
+                context.getString(R.string.ui_page_1_s_6654d7, n), "صفحة $n", null, pageNumber = n)
         }
         else -> (if (mode == "juz") native.juz else native.hizb).map { division ->
             BrowseItem("$mode-${division.id}", context.getString(if (mode == "juz") R.string.ui_juz_1_s_146e8b else R.string.ui_hizb_1_s_ab29bf, division.id),
@@ -1283,7 +1320,7 @@ private fun buildBrowseItems(mode: String, chapters: List<ChapterEntity>, contex
                 subtitle = context.getString(R.string.ui_juz_1_s_mushaf_view_98d63e, juz.id),
                 meta = context.getString(R.string.ui_page_1_s_6654d7, n.toString().padStart(3, '0')),
                 arabic = "صفحة $n",
-                prefix = n,
+                prefix = null,
                 pageNumber = n
             )
         }
@@ -1375,7 +1412,7 @@ private fun OnboardingProgressCard(
         }
     }
 
-    if (autoDismissed || (isFullyCompleted && state.completedTours.isNotEmpty())) return
+    if (autoDismissed) return
 
     Surface(
         modifier = Modifier.fillMaxWidth(),

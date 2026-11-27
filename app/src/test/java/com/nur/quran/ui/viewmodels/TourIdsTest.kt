@@ -31,4 +31,19 @@ class TourIdsTest {
         val rows = OnboardingTours.ROWS.map { it.id }.toSet()
         assertTrue(OnboardingTours.KNOWN_TOUR_IDS.containsAll(rows))
     }
+
+    @Test
+    fun `completedSteps ignores non-checklist tours such as home-tour-advanced`() {
+        val state = OnboardingState(
+            completedTours = setOf(
+                OnboardingTours.HOME,
+                OnboardingTours.SURAH,
+                OnboardingTours.MEMORIZATION,
+                OnboardingTours.PLANNER,
+                OnboardingTours.HOME_ADVANCED
+            )
+        )
+        org.junit.Assert.assertEquals(4, state.completedSteps)
+        org.junit.Assert.assertEquals(5, state.totalSteps)
+    }
 }

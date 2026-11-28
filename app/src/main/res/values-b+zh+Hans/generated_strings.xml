@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">选择您认为最容易阅读的脚本或读物。</string>
     <string name="mushaf_name_uthmani">乌斯曼尼 Hafs</string>
@@ -984,4 +983,6 @@
     <string name="ui_time_minutes_ago">%1$s 分钟前</string>
     <string name="ui_time_hours_ago">%1$s 小时前</string>
     <string name="ui_time_days_ago">%1$s 天前</string>
+<string name="settings_keep_screen_on">保持屏幕常亮</string>
+<string name="settings_keep_screen_on_description">阅读时防止屏幕自动关闭</string>
 </resources>

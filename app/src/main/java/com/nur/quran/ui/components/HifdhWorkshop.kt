@@ -149,8 +149,8 @@ private fun HifdhWorkshopContent(viewModel: SurahViewModel, chapters: List<Chapt
                             val assessedSeconds = events.filter { it.outcome == "review" }.sumOf { it.durationSeconds.toLong() }
                             Text(stringResource(R.string.hifdh_practice) + " · " + stringResource(R.string.ui_total_time_d7da73) + ": ${practiceSeconds / 60} " + stringResource(R.string.ui_minutes_092f99), color = hInkMuted)
                             Text(stringResource(R.string.hifdh_independent) + " · " + stringResource(R.string.ui_total_time_d7da73) + ": ${assessedSeconds / 60} " + stringResource(R.string.ui_minutes_092f99), color = hInkMuted)
-                            val covered = events.filter { it.outcome == "review" && it.task != "CORRECTION" && it.timestamp >= System.currentTimeMillis() - 7 * 86400000L }.map { it.verseKey }.toSet()
-                            Text(stringResource(R.string.ui_review_due_b4ee46) + ": ${history.count { isHifdhDue(it.value.card, System.currentTimeMillis()) }}", color = hInkMid)
+                            val covered = events.filter { it.outcome == "review" && it.task != "CORRECTION" && it.timestamp >= clock - 7 * 86400000L }.map { it.verseKey }.toSet()
+                            Text(stringResource(R.string.ui_review_due_b4ee46) + ": ${history.count { isHifdhDue(it.value.card, clock) }}", color = hInkMid)
                             Text(stringResource(R.string.planner_weekly_progress) + ": ${covered.size} / $total", color = hInkMid)
                             Text(stringResource(R.string.hifdh_imported) + ": " + memorized.count { evidence[it]?.learnedAt == null }, color = hInkMuted, modifier = Modifier.padding(vertical = 12.dp))
                         }

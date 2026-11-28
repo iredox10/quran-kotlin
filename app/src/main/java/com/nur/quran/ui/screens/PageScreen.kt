@@ -93,6 +93,7 @@ fun PageScreen(
         viewModel.loadPage(pageNumber)
     }
 
+    com.nur.quran.ui.components.KeepScreenOnWhileReading()
     com.nur.quran.ui.components.TrackReadingSession(key = pageNumber) { durationSec ->
         viewModel.logReadingSession(durationSec, "reading", pageNumber)
     }

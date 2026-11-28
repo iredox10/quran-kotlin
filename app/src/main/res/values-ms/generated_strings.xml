@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">Pilih skrip atau bacaan yang anda rasa paling senang dibaca.</string>
     <string name="mushaf_name_uthmani">Uthmani Hafs</string>
@@ -985,4 +984,6 @@
     <string name="ui_time_minutes_ago">%1$s min yang lalu</string>
     <string name="ui_time_hours_ago">%1$s h lalu</string>
     <string name="ui_time_days_ago">%1$s d lalu</string>
+<string name="settings_keep_screen_on">Kekalkan skrin hidup</string>
+<string name="settings_keep_screen_on_description">Elakkan skrin daripada padam semasa membaca</string>
 </resources>

@@ -113,6 +113,7 @@ fun SettingsDrawer(
         else -> currentMushaf.name
     }
     val isTajweedEffective by viewModel.isTajweedEffective.collectAsState()
+    val keepScreenOn by viewModel.keepScreenOn.collectAsState()
 
     var activeTab by remember { mutableStateOf("general") }
     var activeSubView by remember { mutableStateOf<String?>(null) }
@@ -419,6 +420,13 @@ fun SettingsDrawer(
                                                     checked = isTajweedEffective,
                                                     enabled = currentMushaf.supportsTajweedToggle,
                                                     onToggle = { viewModel.toggleTajweed() }
+                                                )
+                                                Divider(color = hBoneDark)
+                                                SettingsToggleItem(
+                                                    label = stringResource(R.string.settings_keep_screen_on),
+                                                    subtitle = stringResource(R.string.settings_keep_screen_on_description),
+                                                    checked = keepScreenOn,
+                                                    onToggle = { viewModel.toggleKeepScreenOn() }
                                                 )
                                                 Divider(color = hBoneDark)
 

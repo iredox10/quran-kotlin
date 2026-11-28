@@ -64,6 +64,7 @@ fun NarrationMushafReader(edition: NarrationMushaf, initialSurah: Int? = null, i
         list.scrollToItem(0)
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        KeepScreenOnWhileReading()
         ReaderSystemBars()
         Surface(Modifier.fillMaxSize(), color = hCream) {
             Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {

@@ -4,7 +4,13 @@ package com.nur.quran.ui.components.audio
 import androidx.compose.ui.res.stringResource
 import com.nur.quran.R
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.media.MediaPlayer
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -84,10 +90,28 @@ fun ReciterLibraryPanel(
 ) {
     val packVm: AudioPacksViewModel = hiltViewModel()
     val context = LocalContext.current
-    val wifiOnly = runCatching { NetworkPolicy.isWifiOnly(context) }.getOrDefault(true)
+    val wifiOnly by packVm.wifiOnly.collectAsState()
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        pendingAction?.invoke()
+        pendingAction = null
+    }
+    fun runWithNotifPermission(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingAction = action
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            action()
+        }
+    }
 
     val reciterStates by packVm.reciterStates.collectAsState()
     val downloadState by packVm.downloadState.collectAsState()
+    val enqueuedKeys by packVm.enqueuedKeys.collectAsState()
     val stateByReciter = remember(reciterStates) {
         runCatching { reciterStates.associateBy { it.reciterId } }.getOrDefault(emptyMap())
     }
@@ -158,13 +182,23 @@ fun ReciterLibraryPanel(
         return
     }
 
-    val filtered = Reciters.ALL
+    var searchQuery by remember { mutableStateOf("") }
+    val filtered = remember(searchQuery, Reciters.ALL) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) Reciters.ALL
+        else Reciters.ALL.filter {
+            it.name.lowercase().contains(q) || it.style.lowercase().contains(q)
+        }
+    }
     val grouped = remember(filtered) {
         runCatching { filtered.groupBy { it.style } }.getOrDefault(emptyMap())
     }
     val orderedStyles = remember(grouped) {
         StyleOrder.filter { grouped.containsKey(it) } +
             (grouped.keys - StyleOrder.toSet()).sorted()
+    }
+    val unmetered = remember(downloadState, enqueuedKeys, wifiOnly) {
+        runCatching { NetworkPolicy.isUnmetered(context) }.getOrDefault(true)
     }
 
     Column(
@@ -173,6 +207,83 @@ fun ReciterLibraryPanel(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.ui_search_reciters_004d31),
+                    color = hInkMuted,
+                    fontFamily = fontFamilyBody,
+                    fontSize = 14.sp,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = NurIcons.Search,
+                    contentDescription = null,
+                    tint = hInkMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = NurIcons.X,
+                            contentDescription = stringResource(R.string.ui_clear_search_87e328),
+                            tint = hInkMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+        )
+
+        // Download network policy toggle (Wi-Fi only vs. mobile data)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(hSurface)
+                .clickable { packVm.setWifiOnly(!wifiOnly) }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = "Wi-Fi only downloads",
+                    fontFamily = fontFamilyUi,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    color = hInk,
+                )
+                Text(
+                    text = if (wifiOnly) "Pause downloads on mobile data" else "Download on Wi-Fi or mobile data",
+                    fontFamily = fontFamilyBody,
+                    fontSize = 11.sp,
+                    color = hInkMuted,
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = wifiOnly,
+                onCheckedChange = { packVm.setWifiOnly(it) },
+            )
+        }
+
+        if (wifiOnly && !unmetered && enqueuedKeys.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.ui_waiting_for_wifi_downloads_resume_automatically_ffd4a7),
+                fontFamily = fontFamilyBody,
+                fontSize = 11.sp,
+                color = hGold,
+            )
+        }
+
         // Plain Column (not LazyColumn): the drawer subview host is itself a
         // vertically scrollable Column, in which a LazyColumn collapses to
         // zero height. 20 reciters render fine without virtualization.
@@ -208,12 +319,16 @@ fun ReciterLibraryPanel(
                                 .sortedBy { it.first }
                         }.getOrDefault(emptyList())
                     }
+                    val hasQueued = remember(enqueuedKeys, reciter.id) {
+                        enqueuedKeys.any { it.startsWith("${reciter.id}:") }
+                    }
                     ReciterLibraryRow(
                         reciter = reciter,
                         selected = reciter.id == selectedReciterId,
                         fullyOffline = fullyOffline,
                         downloadedSurahs = downloaded,
                         activeProgress = activeProgress,
+                        isDownloadingOrQueued = activeProgress.isNotEmpty() || dl?.isBusy == true || hasQueued,
                         previewPlaying = previewPlayingId == reciter.id,
                         previewLoading = previewLoadingId == reciter.id,
                         hasPreview = runCatching {
@@ -222,7 +337,8 @@ fun ReciterLibraryPanel(
                         onSelect = { onSelectReciter(reciter.id) },
                         onPreview = { startPreview(reciter.id) },
                         onSurahDownload = { surahListFor = reciter.id },
-                        onDownloadAll = { packVm.downloadMushaf(reciter.id) },
+                        onDownloadAll = { runWithNotifPermission { packVm.downloadMushaf(reciter.id, wifiOnly) } },
+                        onCancelAll = { packVm.cancelMushaf(reciter.id) },
                         onDeleteAll = { packVm.deleteReciter(reciter.id) },
                     )
                 }
@@ -238,6 +354,7 @@ private fun ReciterLibraryRow(
     fullyOffline: Boolean,
     downloadedSurahs: Int,
     activeProgress: List<Pair<Int, com.nur.quran.data.audio.DownloadProgress>>,
+    isDownloadingOrQueued: Boolean,
     previewPlaying: Boolean,
     previewLoading: Boolean,
     hasPreview: Boolean,
@@ -245,6 +362,7 @@ private fun ReciterLibraryRow(
     onPreview: () -> Unit,
     onSurahDownload: () -> Unit,
     onDownloadAll: () -> Unit,
+    onCancelAll: () -> Unit,
     onDeleteAll: () -> Unit,
 ) {
     Column(
@@ -392,37 +510,52 @@ private fun ReciterLibraryRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onSurahDownload) {
-                Icon(
-                    imageVector = NurIcons.Download,
-                    contentDescription = null,
-                    tint = hGold,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = stringResource(R.string.ui_surah_60fea6),
-                    color = hGold,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    fontFamily = fontFamilyUi,
-                )
+            if (hasPreview) {
+                TextButton(onClick = onSurahDownload) {
+                    Icon(
+                        imageVector = NurIcons.Download,
+                        contentDescription = null,
+                        tint = hGold,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.ui_surah_60fea6),
+                        color = hGold,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamilyUi,
+                    )
+                }
+                if (!fullyOffline && !isDownloadingOrQueued) {
+                    TextButton(onClick = onDownloadAll) {
+                        Icon(
+                            imageVector = NurIcons.Download,
+                            contentDescription = null,
+                            tint = hGold,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.ui_all_85f3b4),
+                            color = hGold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamilyUi,
+                        )
+                    }
+                }
             }
-            TextButton(onClick = onDownloadAll) {
-                Icon(
-                    imageVector = NurIcons.Download,
-                    contentDescription = null,
-                    tint = hGold,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = stringResource(R.string.ui_all_85f3b4),
-                    color = hGold,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    fontFamily = fontFamilyUi,
-                )
+            if (isDownloadingOrQueued) {
+                TextButton(onClick = onCancelAll) {
+                    Text(
+                        text = stringResource(R.string.ui_cancel_77dfd2),
+                        color = hRed,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamilyUi,
+                    )
+                }
             }
-            if (fullyOffline) {
+            if (downloadedSurahs > 0) {
                 TextButton(onClick = onDeleteAll) {
                     Text(
                         text = stringResource(R.string.ui_delete_all_081705),
@@ -449,8 +582,26 @@ private fun ReciterSurahsView(
 ) {
     val packVm: AudioPacksViewModel = hiltViewModel()
     val context = LocalContext.current
-    val wifiOnly = runCatching { NetworkPolicy.isWifiOnly(context) }.getOrDefault(true)
+    val wifiOnly by packVm.wifiOnly.collectAsState()
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        pendingAction?.invoke()
+        pendingAction = null
+    }
+    fun runWithNotifPermission(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingAction = action
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            action()
+        }
+    }
     val chapters by packVm.chapters.collectAsState()
+    val reciterStates by packVm.reciterStates.collectAsState()
     val downloadState by packVm.downloadState.collectAsState()
     val enqueuedKeys by packVm.enqueuedKeys.collectAsState()
     // Re-evaluated on every state change so the waiting reason stays fresh.
@@ -469,10 +620,10 @@ private fun ReciterSurahsView(
                 it.id.toString() == q
         }
     }
-    val downloadedCount = remember(downloadState, chapters) {
+    val downloadedCount = remember(downloadState, reciterStates, chapters, reciterId) {
         chapters.count { runCatching { packVm.isSurahDownloaded(reciterId, it.id) }.getOrDefault(false) }
     }
-    val busy = remember(downloadState) {
+    val busy = remember(downloadState, reciterId) {
         downloadState.any { (key, p) -> p.isDownloading && key.startsWith("$reciterId:") }
     }
 
@@ -507,7 +658,7 @@ private fun ReciterSurahsView(
         }
 
         Button(
-            onClick = { runCatching { packVm.downloadMushaf(reciterId) } },
+            onClick = { runWithNotifPermission { runCatching { packVm.downloadMushaf(reciterId, wifiOnly) } } },
             colors = ButtonDefaults.buttonColors(containerColor = hGold),
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
@@ -533,7 +684,7 @@ private fun ReciterSurahsView(
                 color = hGold,
             )
         }
-        val anyQueued = remember(enqueuedKeys) { enqueuedKeys.any { it.startsWith("$reciterId:") } }
+        val anyQueued = remember(enqueuedKeys, reciterId) { enqueuedKeys.any { it.startsWith("$reciterId:") } }
         if (!busy && anyQueued && waitingForWifi) {
             Text(
                 text = stringResource(R.string.ui_waiting_for_wifi_downloads_resume_automatically_ffd4a7),
@@ -551,10 +702,10 @@ private fun ReciterSurahsView(
                 val key = "$reciterId:${chapter.id}"
                 val progress = downloadState[key]
                 val downloading = progress?.isDownloading == true
-                val done = remember(downloadState, chapter.id) {
+                val done = remember(downloadState, reciterStates, reciterId, chapter.id) {
                     runCatching { packVm.isSurahDownloaded(reciterId, chapter.id) }.getOrDefault(false)
                 }
-                val queued = remember(enqueuedKeys, chapter.id) {
+                val queued = remember(enqueuedKeys, reciterId, chapter.id, downloading, done) {
                     enqueuedKeys.contains(key) && !downloading && !done
                 }
                 Row(
@@ -636,8 +787,10 @@ private fun ReciterSurahsView(
                         else -> {
                             IconButton(
                                 onClick = {
-                                    val keys = runCatching { packVm.verseKeysFor(chapter.id) }.getOrDefault(emptyList())
-                                    runCatching { packVm.downloadSurah(reciterId, chapter.id, keys, wifiOnly) }
+                                    runWithNotifPermission {
+                                        val keys = runCatching { packVm.verseKeysFor(chapter.id) }.getOrDefault(emptyList())
+                                        runCatching { packVm.downloadSurah(reciterId, chapter.id, keys, wifiOnly) }
+                                    }
                                 },
                                 modifier = Modifier.size(32.dp),
                             ) {

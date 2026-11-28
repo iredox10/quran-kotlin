@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">Yan iwe afọwọkọ tabi kika ti o rọrun julọ lati ka.</string>
     <string name="mushaf_name_uthmani">Uthmani Hafs</string>
@@ -980,4 +979,6 @@
     <string name="ui_time_minutes_ago">%1$s min ago</string>
     <string name="ui_time_hours_ago">%1$s h ago</string>
     <string name="ui_time_days_ago">%1$s d seyin</string>
+<string name="settings_keep_screen_on">Jẹ́ kí iboju wà ní títàn</string>
+<string name="settings_keep_screen_on_description">Dènà iboju láti pa nígbà tí o bá ń kàwé</string>
 </resources>

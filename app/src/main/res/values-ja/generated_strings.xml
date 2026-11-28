@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">読みやすい台本または読み物を選択してください。</string>
     <string name="mushaf_name_uthmani">ウスマニ Hafs</string>
@@ -984,4 +983,6 @@
     <string name="ui_time_minutes_ago">%1$s 分前</string>
     <string name="ui_time_hours_ago">%1$s 時間前</string>
     <string name="ui_time_days_ago">%1$s 日前</string>
+<string name="settings_keep_screen_on">画面を常にオン</string>
+<string name="settings_keep_screen_on_description">読書中に画面がオフにならないようにします</string>
 </resources>

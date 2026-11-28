@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.nur.quran.data.audio.AudioDownloadManager
 import com.nur.quran.data.audio.AudioDownloadWorker
 import com.nur.quran.data.audio.DownloadProgress
+import com.nur.quran.data.audio.NetworkPolicy
 import com.nur.quran.data.audio.Reciters
 import com.nur.quran.data.db.entities.ChapterEntity
 import com.nur.quran.data.repository.QuranRepository
@@ -93,6 +94,14 @@ class AudioPacksViewModel @Inject constructor(
             val st = live[key]
             !isSurahDownloaded(r, c) && st?.error.isNullOrBlank()
         }.toSet()
+    }
+
+    private val _wifiOnly = MutableStateFlow(NetworkPolicy.isWifiOnly(context))
+    val wifiOnly: StateFlow<Boolean> = _wifiOnly.asStateFlow()
+
+    fun setWifiOnly(enabled: Boolean) {
+        _wifiOnly.value = enabled
+        NetworkPolicy.setWifiOnly(context, enabled)
     }
 
     private val _totalBytes = MutableStateFlow(0L)
@@ -202,7 +211,7 @@ class AudioPacksViewModel @Inject constructor(
     }
 
     /** Enqueues every not-yet-downloaded chapter for the reciter as one chain. */
-    fun downloadMushaf(reciterId: Int) {
+    fun downloadMushaf(reciterId: Int, wifiOnly: Boolean = _wifiOnly.value) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 ensureVerseCounts()
@@ -215,7 +224,26 @@ class AudioPacksViewModel @Inject constructor(
                     c to (1..count).map { "$c:$it" }
                 }.toMap()
                 if (all.isEmpty()) return@runCatching
-                AudioDownloadWorker.enqueueMushaf(context, reciterId, all)
+                _enqueuedKeys.value = _enqueuedKeys.value + all.keys.map { "$reciterId:$it" }
+                AudioDownloadWorker.enqueueMushaf(context, reciterId, all, wifiOnly)
+                refreshInternal()
+            }
+        }
+    }
+
+    /** Cancels any active or queued downloads (single or mushaf chain) for [reciterId]. */
+    fun cancelMushaf(reciterId: Int) {
+        _enqueuedKeys.value = _enqueuedKeys.value.filterNot { it.startsWith("$reciterId:") }.toSet()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                runCatching {
+                    androidx.work.WorkManager.getInstance(context)
+                        .cancelUniqueWork(AudioDownloadWorker.mushafWorkName(reciterId))
+                }
+                inFlightChapters(reciterId).forEach { chapterId ->
+                    runCatching { audioDownloadManager.cancelDownload(reciterId, chapterId) }
+                    runCatching { AudioDownloadWorker.cancel(context, reciterId, chapterId) }
+                }
                 refreshInternal()
             }
         }
@@ -287,9 +315,17 @@ class AudioPacksViewModel @Inject constructor(
     }
 
     fun deleteReciter(reciterId: Int) {
+        _enqueuedKeys.value = _enqueuedKeys.value.filterNot { it.startsWith("$reciterId:") }.toSet()
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
+                runCatching {
+                    androidx.work.WorkManager.getInstance(context)
+                        .cancelUniqueWork(AudioDownloadWorker.mushafWorkName(reciterId))
+                }
                 inFlightChapters(reciterId).forEach { chapterId ->
+                    runCatching {
+                        audioDownloadManager.cancelDownload(reciterId, chapterId)
+                    }
                     runCatching {
                         AudioDownloadWorker.cancel(context, reciterId, chapterId)
                     }

@@ -125,7 +125,7 @@ fun MemorizeScreen(
     Column(modifier = Modifier.fillMaxSize().background(hWhite)) {
         // Web Top Navbar
         TopNavbar(
-            title = "Quran Nur",
+            title = stringResource(R.string.app_name),
             subTitle = stringResource(R.string.ui_hifdh_73ef63),
             onThemeToggle = {
                 isDarkThemeGlobal = !isDarkThemeGlobal
@@ -625,8 +625,8 @@ fun MemorizeScreen(
 
                 items(filteredChapters, key = { it.id }) { chapter ->
                     val memCount = (memorizedCounts[chapter.id] ?: 0)
-                    val isMemorized = memCount >= chapter.versesCount
-                    val memPct = Math.round((memCount.toFloat() / chapter.versesCount) * 100)
+                    val isMemorized = chapter.versesCount > 0 && memCount >= chapter.versesCount
+                    val memPct = if (chapter.versesCount > 0) Math.round((memCount.toFloat() / chapter.versesCount) * 100) else 0
 
                     Card(
                         shape = RoundedCornerShape(20.dp),
@@ -713,8 +713,13 @@ fun MemorizeScreen(
                     }
                 }
             } else {
+                val q = searchQuery.trim().lowercase()
                 val visibleJuzs = juzProgressList.filter { jp ->
-                    if (showMemorizedOnly) jp.memAyahs >= jp.totalAyahs else true
+                    val matchesSearch = q.isEmpty() ||
+                        jp.juzNum.toString() == q ||
+                        "juz ${jp.juzNum}".contains(q)
+                    val matchesMem = if (showMemorizedOnly) jp.memAyahs >= jp.totalAyahs else true
+                    matchesSearch && matchesMem
                 }
 
                 items(visibleJuzs, key = { it.juzNum }) { jp ->

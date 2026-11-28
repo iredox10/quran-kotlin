@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="planner_outside_intro">القراءة من مصحف مادي أم من غيره؟ قم بتسجيل صفحات مخططك هنا، ثم تابع من الصفحة التالية غير المقروءة.</string>
     <string name="planner_outside_numbering">استخدم أرقام الصفحات في هذا المخطط (ترقيم مدني 604 صفحة).</string>
@@ -457,4 +456,6 @@
     <string name="ui_your_progress_983999">تقدمك</string>
     <string name="ui_your_reading_and_memorization_activity_will_beau_d9cb10">سيتم تصور نشاط القراءة والحفظ الخاص بك بشكل جميل هنا أثناء استخدامك التطبيق.</string>
     <string name="ui_your_reading_history_on_this_device_will_be_clea_d774e6">سيتم مسح سجل القراءة الخاص بك على هذا الجهاز.</string>
+<string name="settings_keep_screen_on">إبقاء الشاشة قيد التشغيل</string>
+<string name="settings_keep_screen_on_description">منع إطفاء الشاشة أثناء القراءة</string>
 </resources>

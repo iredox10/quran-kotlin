@@ -17,6 +17,10 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -38,6 +42,23 @@ class AudioDownloadWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface ManagerEntryPoint {
+        fun audioDownloadManager(): AudioDownloadManager
+    }
+
+    private fun resolveManager(): AudioDownloadManager = runCatching {
+        EntryPointAccessors.fromApplication(applicationContext, ManagerEntryPoint::class.java)
+            .audioDownloadManager()
+    }.getOrElse { AudioDownloadManager(applicationContext) }
+
+    private fun buildTitle(reciterId: Int, chapterId: Int, mushafIdx: Int, mushafTotal: Int): String {
+        val base = com.nur.quran.i18n.AppLanguages.wrap(applicationContext)
+            .getString(R.string.ui_surah_1_s_2_s_171307, chapterId, Reciters.nameOf(reciterId))
+        return if (mushafTotal > 1 && mushafIdx in 1..mushafTotal) "$base ($mushafIdx/$mushafTotal)" else base
+    }
+
     override suspend fun doWork(): Result {
         val reciterId = inputData.getInt(KEY_RECITER_ID, Reciters.DEFAULT_ID)
         val chapterId = inputData.getInt(KEY_CHAPTER_ID, -1)
@@ -45,13 +66,18 @@ class AudioDownloadWorker(
         val verseKeys = inputData.getStringArray(KEY_VERSE_KEYS)?.toList().orEmpty()
         if (verseKeys.isEmpty()) return Result.success()
 
-        val title = com.nur.quran.i18n.AppLanguages.wrap(applicationContext).getString(R.string.ui_surah_1_s_2_s_171307, chapterId, Reciters.nameOf(reciterId))
+        val mushafIdx = inputData.getInt(KEY_MUSHAF_INDEX, 0)
+        val mushafTotal = inputData.getInt(KEY_MUSHAF_TOTAL, 0)
+        val isMushaf = mushafTotal > 1
+        val title = buildTitle(reciterId, chapterId, mushafIdx, mushafTotal)
         val notifId = notifId(reciterId, chapterId)
-        val manager = AudioDownloadManager(applicationContext)
+        val manager = resolveManager()
 
         return try {
-            val initial: Notification =
-                DownloadNotif.showProgress(applicationContext, notifId, title, 0, verseKeys.size)
+            val initial: Notification = DownloadNotif.showProgress(
+                applicationContext, notifId, title, 0, verseKeys.size,
+                reciterId = reciterId, chapterId = chapterId, isMushaf = isMushaf
+            )
             setForeground(toForegroundInfo(notifId, initial))
 
             var lastPostMs = 0L
@@ -61,21 +87,16 @@ class AudioDownloadWorker(
                 verseKeys,
                 chapterId
             ) { done, total ->
-                // Throttle foreground re-posts: every ~10% or 1s, plus first
-                // and last. Unthrottled setForegroundAsync is one IPC +
-                // notification re-post per ayah (~286/chapter) — jank and
-                // dropped updates on some OEMs. setProgressAsync alone does
-                // NOT update the notification, so the re-post is required.
                 val now = SystemClock.elapsedRealtime()
                 val bucket = if (total > 0) (done * 10 / total) else 0
                 val isEdge = done <= 1 || done >= total
                 if (isEdge || bucket != lastBucket || now - lastPostMs >= 1_000) {
                     lastBucket = bucket
                     lastPostMs = now
-                    val notification: Notification =
-                        DownloadNotif.showProgress(applicationContext, notifId, title, done, total)
-                    // onProgress is not suspend: use the async variants.
-                    // Guard: a foreground failure must never crash the download.
+                    val notification: Notification = DownloadNotif.showProgress(
+                        applicationContext, notifId, title, done, total,
+                        reciterId = reciterId, chapterId = chapterId, isMushaf = isMushaf
+                    )
                     runCatching { setForegroundAsync(toForegroundInfo(notifId, notification)) }
                     setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to total))
                 }
@@ -83,21 +104,25 @@ class AudioDownloadWorker(
 
             setProgress(workDataOf(KEY_DONE to downloaded, KEY_TOTAL to verseKeys.size))
             val allPresent = verseKeys.all { manager.isVerseDownloaded(reciterId, it) }
+            val resultNotifId = notifId + RESULT_NOTIF_OFFSET
             if (allPresent) {
-                DownloadNotif.showComplete(applicationContext, notifId, title)
+                if (!isMushaf || mushafIdx >= mushafTotal) {
+                    val completeTitle = if (isMushaf) Reciters.nameOf(reciterId) else title
+                    DownloadNotif.showComplete(applicationContext, resultNotifId, completeTitle)
+                }
                 Result.success(workDataOf(KEY_DONE to verseKeys.size, KEY_TOTAL to verseKeys.size))
             } else {
-                DownloadNotif.showFailed(applicationContext, notifId, title)
+                DownloadNotif.showFailed(applicationContext, resultNotifId, title)
                 Result.failure(workDataOf(KEY_DONE to downloaded, KEY_TOTAL to verseKeys.size))
             }
         } catch (e: CancellationException) {
             DownloadNotif.cancel(applicationContext, notifId)
             throw e
         } catch (e: IOException) {
-            DownloadNotif.showFailed(applicationContext, notifId, title)
+            DownloadNotif.showFailed(applicationContext, notifId + RESULT_NOTIF_OFFSET, title)
             Result.retry()
         } catch (e: Exception) {
-            DownloadNotif.showFailed(applicationContext, notifId, title)
+            DownloadNotif.showFailed(applicationContext, notifId + RESULT_NOTIF_OFFSET, title)
             Result.failure()
         }
     }
@@ -106,10 +131,14 @@ class AudioDownloadWorker(
         val reciterId = inputData.getInt(KEY_RECITER_ID, Reciters.DEFAULT_ID)
         val chapterId = inputData.getInt(KEY_CHAPTER_ID, -1)
         val total = inputData.getStringArray(KEY_VERSE_KEYS)?.size ?: 0
-        val title = com.nur.quran.i18n.AppLanguages.wrap(applicationContext).getString(R.string.ui_surah_1_s_2_s_171307, chapterId, Reciters.nameOf(reciterId))
+        val mushafIdx = inputData.getInt(KEY_MUSHAF_INDEX, 0)
+        val mushafTotal = inputData.getInt(KEY_MUSHAF_TOTAL, 0)
+        val title = buildTitle(reciterId, chapterId, mushafIdx, mushafTotal)
         val notifId = notifId(reciterId, chapterId)
-        val notification: Notification =
-            DownloadNotif.showProgress(applicationContext, notifId, title, 0, total)
+        val notification: Notification = DownloadNotif.showProgress(
+            applicationContext, notifId, title, 0, total,
+            reciterId = reciterId, chapterId = chapterId, isMushaf = mushafTotal > 1
+        )
         return toForegroundInfo(notifId, notification)
     }
 
@@ -135,6 +164,8 @@ class AudioDownloadWorker(
         const val KEY_VERSE_KEYS = "verseKeys"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
+        const val KEY_MUSHAF_INDEX = "mushafIndex"
+        const val KEY_MUSHAF_TOTAL = "mushafTotal"
 
         /** Unique-work name for one chapter. */
         fun workName(reciterId: Int, chapterId: Int): String = "audio-$reciterId-$chapterId"
@@ -144,6 +175,9 @@ class AudioDownloadWorker(
 
         /** Stable foreground notification id for a chapter. */
         fun notifId(reciterId: Int, chapterId: Int): Int = reciterId * 1000 + chapterId
+
+        /** Separate id for completion/failure so WorkManager's STOP_FOREGROUND_REMOVE never wipes it. */
+        private const val RESULT_NOTIF_OFFSET = 1_000_000
 
         /**
          * Enqueues a single-chapter download. Constraints come from [wifiOnly]
@@ -194,25 +228,30 @@ class AudioDownloadWorker(
         fun enqueueMushaf(
             context: Context,
             reciterId: Int,
-            allVerseKeys: Map<Int, List<String>>
+            allVerseKeys: Map<Int, List<String>>,
+            wifiOnly: Boolean = NetworkPolicy.isWifiOnly(context)
         ) {
             val sorted = allVerseKeys.toSortedMap()
             if (sorted.isEmpty()) return
             val wm = WorkManager.getInstance(context)
-            val requests = sorted.map { (chapterId, keys) ->
+            val totalChapters = sorted.size
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(
+                    if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+                )
+                .build()
+            val requests = sorted.entries.mapIndexed { idx, (chapterId, keys) ->
                 OneTimeWorkRequestBuilder<AudioDownloadWorker>()
                     .setInputData(
                         workDataOf(
                             KEY_RECITER_ID to reciterId,
                             KEY_CHAPTER_ID to chapterId,
-                            KEY_VERSE_KEYS to keys.toTypedArray()
+                            KEY_VERSE_KEYS to keys.toTypedArray(),
+                            KEY_MUSHAF_INDEX to (idx + 1),
+                            KEY_MUSHAF_TOTAL to totalChapters
                         )
                     )
-                    .setConstraints(
-                        Constraints.Builder()
-                            .setRequiredNetworkType(NetworkType.CONNECTED)
-                            .build()
-                    )
+                    .setConstraints(constraints)
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
                     .addTag(workName(reciterId, chapterId))
                     .build()

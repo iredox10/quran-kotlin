@@ -30,6 +30,8 @@
     <string name="settings_translation_description">Show translation under each verse</string>
     <string name="settings_tajweed">Tajweed</string>
     <string name="settings_tajweed_unavailable">Tajweed (Not available for IndoPak)</string>
+    <string name="settings_keep_screen_on">Keep screen on</string>
+    <string name="settings_keep_screen_on_description">Prevent the screen from turning off while reading</string>
     <string name="settings_word_action">Word Hover Action</string>
     <string name="settings_none">None</string>
     <string name="settings_sizes">SIZES</string>

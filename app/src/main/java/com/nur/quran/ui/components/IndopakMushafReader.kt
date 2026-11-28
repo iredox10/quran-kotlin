@@ -119,6 +119,7 @@ fun IndopakMushafReader(initialSurah: Int? = null, initialPage: Int? = null,
         } } }, confirmButton = { TextButton(onClick = { surahPicker = false }) { Text(stringResource(R.string.ui_close_bbfa77)) } })
     if (jump && pageCount > 0) PageJumpDialog(page, IndopakEdition.FIRST_PAGE, pageCount, { page = it; jump = false }, { jump = false })
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        KeepScreenOnWhileReading()
         ReaderSystemBars()
         val view = LocalView.current
         DisposableEffect(view) {

@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">Chagua hati au usomaji unaoona kuwa rahisi zaidi kusoma.</string>
     <string name="mushaf_name_uthmani">Uthmani Hafs</string>
@@ -985,4 +984,6 @@
     <string name="ui_time_minutes_ago">%1$s dakika iliyopita</string>
     <string name="ui_time_hours_ago">%1$s h iliyopita</string>
     <string name="ui_time_days_ago">%1$s siku zilizopita</string>
+<string name="settings_keep_screen_on">Weka skrini ikiwaka</string>
+<string name="settings_keep_screen_on_description">Zuia skrini kuzima unaposoma</string>
 </resources>

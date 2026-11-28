@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">Choisissez le script ou la lecture que vous trouvez le plus facile à lire.</string>
     <string name="mushaf_name_uthmani">Outhmani Hafs</string>
@@ -983,4 +982,6 @@
     <string name="ui_time_minutes_ago">%1$s il y a min</string>
     <string name="ui_time_hours_ago">Il y a %1$s h</string>
     <string name="ui_time_days_ago">%1$s il y a</string>
+<string name="settings_keep_screen_on">Garder l\'écran allumé</string>
+<string name="settings_keep_screen_on_description">Empêcher l\'écran de s\'éteindre pendant la lecture</string>
 </resources>

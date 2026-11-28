@@ -185,7 +185,7 @@ fun HifdhGoalModal(
                             onAddGoal(selectedChapterId, targetDateMillis)
                             onDismiss()
                         },
-                        enabled = daysUntil >= 0,
+                        enabled = !isPastDate,
                         colors = ButtonDefaults.buttonColors(containerColor = hGold),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().height(46.dp)

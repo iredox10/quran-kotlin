@@ -103,6 +103,9 @@ class SurahViewModel @Inject constructor(
     private val _isTajweedEnabled = MutableStateFlow(hifdhPrefs.getBoolean("is_tajweed_enabled", false))
     val isTajweedEnabled: StateFlow<Boolean> = _isTajweedEnabled.asStateFlow()
 
+    private val _keepScreenOn = MutableStateFlow(hifdhPrefs.getBoolean("keep_screen_on", false))
+    val keepScreenOn: StateFlow<Boolean> = _keepScreenOn.asStateFlow()
+
     private val _isTranslationEnabled = MutableStateFlow(hifdhPrefs.getBoolean("is_translation_enabled", true))
     val isTranslationEnabled: StateFlow<Boolean> = _isTranslationEnabled.asStateFlow()
 
@@ -466,6 +469,7 @@ class SurahViewModel @Inject constructor(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var playlist: List<VerseEntity> = emptyList()
     private var playlistChapterId: Int = 0
+    private var playlistReciterId: Int = 0
 
     // Web: GlobalAudioPlayer flushListening — log >=10s playback as `listening`.
     private val listeningTracker = com.nur.quran.data.audio.ListeningSessionTracker()
@@ -1198,6 +1202,7 @@ class SurahViewModel @Inject constructor(
     private fun togglePlayPause() {
         val player = player() ?: return
         if (player.isPlaying) {
+            repeatGeneration++
             hifdhDelayJob?.cancel()
             repeatDelayJob?.cancel()
             player.pause()
@@ -1214,25 +1219,25 @@ class SurahViewModel @Inject constructor(
         val (playable, items) = buildPlaylistItems(verses, chapterId)
         if (playable.isEmpty()) return
         val player = player() ?: return
-        val sameChunk = hifdhLoopActive && playlistChapterId == chapterId &&
-            hifdhPlaylist.map { it.verseKey } == playable.map { it.verseKey }
-        if (sameChunk) {
+        val reciterId = _currentReciterId.value
+        val sameChunk = !hifdhLoopActive && playlistChapterId == chapterId &&
+            playlistReciterId == reciterId &&
+            playlist.map { it.verseKey } == playable.map { it.verseKey } &&
+            player.mediaItemCount == items.size
+        if (sameChunk && player.playbackState != Player.STATE_IDLE) {
             togglePlayPause()
             return
         }
-        hifdhLoopActive = true
-        hifdhAyahRepeat = ayahRepeat
-        hifdhDelayMs = delaySec * 1000L
-        hifdhRangeLoop = rangeLoop
-        hifdhAyahPlayCount = 0
-        hifdhRangeCount = 0
-        hifdhPlaylist = playable
+        hifdhLoopActive = false
+        playlist = playable
         playlistChapterId = chapterId
-        // Mirror into the shared settings/counters so the listener stays consistent.
+        playlistReciterId = reciterId
         _playbackSettings.value = _playbackSettings.value.copy(
             ayahRepeat = ayahRepeat,
             rangeRepeat = rangeLoop,
-            delayMs = delaySec * 1000L
+            delayMs = delaySec * 1000L,
+            rangeStart = null,
+            rangeEnd = null
         )
         hifdhPrefs.edit()
             .putInt("pb_ayah_repeat", ayahRepeat)
@@ -1241,6 +1246,7 @@ class SurahViewModel @Inject constructor(
             .apply()
         repeatGeneration++
         repeatDelayJob?.cancel()
+        hifdhDelayJob?.cancel()
         repeatAyahCount = 0
         repeatRangeCount = 0
         repeatSeekPending = false
@@ -1248,30 +1254,46 @@ class SurahViewModel @Inject constructor(
         player.setPlaybackSpeed(_playbackSettings.value.speed)
         player.setMediaItems(items)
         player.prepare()
+        _playingVerseKey.value = playable.firstOrNull()?.verseKey
+        _isPlaying.value = true
         player.play()
+        autoCacheChapter(reciterId, chapterId, verses)
     }
 
-    /** Web: Memorization.jsx effect on currentVerseIndex — keep playing, follow the visible chunk. */
+    /** Web: Memorization.jsx effect on currentVerseIndex — keep playing, follow the visible chunk & live repeat settings. */
     fun followHifdhChunk(verses: List<VerseEntity>, chapterId: Int, ayahRepeat: Int, delaySec: Int, rangeLoop: Int) {
-        if (!hifdhLoopActive || !_isPlaying.value) return
+        if (!_isPlaying.value && repeatDelayJob?.isActive != true) return
+        val delayMs = delaySec * 1000L
+        val settingsChanged = _playbackSettings.value.ayahRepeat != ayahRepeat ||
+            _playbackSettings.value.rangeRepeat != rangeLoop ||
+            _playbackSettings.value.delayMs != delayMs
+        if (settingsChanged) {
+            _playbackSettings.value = _playbackSettings.value.copy(
+                ayahRepeat = ayahRepeat,
+                rangeRepeat = rangeLoop,
+                delayMs = delayMs
+            )
+            hifdhPrefs.edit()
+                .putInt("pb_ayah_repeat", ayahRepeat)
+                .putInt("pb_range_repeat", rangeLoop)
+                .putLong("pb_delay_ms", delayMs)
+                .apply()
+        }
         val (playable, items) = buildPlaylistItems(verses, chapterId)
         if (playable.isEmpty()) return
-        if (hifdhPlaylist.map { it.verseKey } == playable.map { it.verseKey }) return
+        val reciterId = _currentReciterId.value
+        if (playlistChapterId == chapterId &&
+            playlistReciterId == reciterId &&
+            playlist.map { it.verseKey } == playable.map { it.verseKey }
+        ) return
         val player = player() ?: return
-        hifdhPlaylist = playable
+        hifdhLoopActive = false
+        playlist = playable
         playlistChapterId = chapterId
-        hifdhAyahRepeat = ayahRepeat
-        hifdhDelayMs = delaySec * 1000L
-        hifdhRangeLoop = rangeLoop
-        hifdhAyahPlayCount = 0
-        hifdhRangeCount = 0
-        _playbackSettings.value = _playbackSettings.value.copy(
-            ayahRepeat = ayahRepeat,
-            rangeRepeat = rangeLoop,
-            delayMs = delaySec * 1000L
-        )
+        playlistReciterId = reciterId
         repeatGeneration++
         repeatDelayJob?.cancel()
+        hifdhDelayJob?.cancel()
         repeatAyahCount = 0
         repeatRangeCount = 0
         repeatSeekPending = false
@@ -1279,6 +1301,7 @@ class SurahViewModel @Inject constructor(
         player.setPlaybackSpeed(_playbackSettings.value.speed)
         player.setMediaItems(items)
         player.prepare()
+        _playingVerseKey.value = playable.firstOrNull()?.verseKey
         player.play()
     }
 
@@ -1842,6 +1865,12 @@ class SurahViewModel @Inject constructor(
         if (!mushaf.supportsTajweedToggle) return
         _isTajweedEnabled.value = !_isTajweedEnabled.value
         hifdhPrefs.edit().putBoolean("is_tajweed_enabled", _isTajweedEnabled.value).apply()
+    }
+
+    fun toggleKeepScreenOn() {
+        val next = !_keepScreenOn.value
+        _keepScreenOn.value = next
+        hifdhPrefs.edit().putBoolean("keep_screen_on", next).apply()
     }
 
     fun toggleTranslation() {

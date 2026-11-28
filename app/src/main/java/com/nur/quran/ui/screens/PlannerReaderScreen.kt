@@ -270,6 +270,7 @@ fun PlannerReaderScreen(
             ?: chapters.find { currentPage in it.pagesStart..it.pagesEnd }?.id
     )
 
+    com.nur.quran.ui.components.KeepScreenOnWhileReading()
     // ── Session timer (web parity: persisted per plan/day) ──────────
     // Display ticks locally; deltas are flushed to the store every 30s + on exit.
     // Web PlannerReader.jsx:280-345 — tick 1s while running, pause/resume toggle,

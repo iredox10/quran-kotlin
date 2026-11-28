@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">वह स्क्रिप्ट या पढ़ना चुनें जो आपको पढ़ने में सबसे आसान लगे।</string>
     <string name="mushaf_name_uthmani">उथमानी Hafs</string>
@@ -985,4 +984,6 @@
     <string name="ui_time_minutes_ago">%1$s मिनट पहले</string>
     <string name="ui_time_hours_ago">%1$s घंटे पहले</string>
     <string name="ui_time_days_ago">%1$s दिन पहले</string>
+<string name="settings_keep_screen_on">स्क्रीन चालू रखें</string>
+<string name="settings_keep_screen_on_description">पढ़ते समय स्क्रीन को बंद होने से रोकें</string>
 </resources>

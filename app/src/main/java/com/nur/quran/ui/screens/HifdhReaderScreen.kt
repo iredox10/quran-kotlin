@@ -112,11 +112,13 @@ fun HifdhReaderScreen(
         animationSpec = tween(durationMillis = 400),
         label = stringResource(R.string.ui_uifade_28de51)
     )
-    LaunchedEffect(activityTick) {
+    LaunchedEffect(activityTick, showAudioSettingsPopover, showCollectionsPopover) {
         if (activityTick > 0) {
             showUI = true
-            delay(3000)
-            showUI = false
+            if (!showAudioSettingsPopover && !showCollectionsPopover) {
+                delay(3000)
+                showUI = false
+            }
         }
     }
 
@@ -165,17 +167,31 @@ fun HifdhReaderScreen(
         }
     }
 
+    com.nur.quran.ui.components.KeepScreenOnWhileReading()
+    com.nur.quran.ui.components.TrackReadingSession(key = chapterId) { durationSec ->
+        surahViewModel.logReadingSession(durationSec, "memorizing", chapterId)
+    }
     DisposableEffect(chapterId) {
-        surahViewModel.startReadingSession(chapterId, "memorizing")
         onDispose {
-            surahViewModel.endReadingSession("memorizing")
             surahViewModel.stopPlaying()
         }
     }
 
-    // Session Timer
-    LaunchedEffect(Unit) {
-        while (true) {
+    // Session Timer (pauses when backgrounded)
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var isResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) isResumed = true
+            else if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) isResumed = false
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(isResumed) {
+        while (isResumed) {
             delay(1000)
             sessionSeconds++
         }
@@ -678,7 +694,7 @@ fun HifdhReaderScreen(
                                 if (showTranslation && !verse.translation.isNullOrEmpty()) {
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Text(
-                                        text = verse.translation,
+                                        text = com.nur.quran.ui.components.hifdhTranslationText(verse.translation),
                                         fontSize = 14.sp,
                                         color = hInkMid,
                                         fontFamily = fontFamilyBody,
@@ -752,7 +768,7 @@ fun HifdhReaderScreen(
                                         value = newCollectionName,
                                         onValueChange = { newCollectionName = it },
                                         placeholder = { Text(stringResource(R.string.ui_new_6ad7d3), fontSize = 11.sp) },
-                                        modifier = Modifier.weight(1f).height(40.dp),
+                                        modifier = Modifier.weight(1f),
                                         singleLine = true
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -784,8 +800,8 @@ fun HifdhReaderScreen(
                         Surface(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = 90.dp)
-                                .width(240.dp),
+                                .padding(bottom = 90.dp, start = 16.dp, end = 16.dp)
+                                .widthIn(min = 260.dp, max = 340.dp),
                             shape = RoundedCornerShape(16.dp),
                             color = hWhite,
                             shadowElevation = 12.dp,
@@ -806,12 +822,12 @@ fun HifdhReaderScreen(
                                 Spacer(modifier = Modifier.height(10.dp))
 
                                 Text(stringResource(R.string.ui_ayah_repeat_count_3dd0fa), fontSize = 11.sp, color = hInkMuted)
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(1, 2, 3, 5, 10, -1).forEach { r ->
                                         FilterChip(
                                             selected = ayahRepeatCount == r,
                                             onClick = { ayahRepeatCount = r },
-                                            label = { Text(if (r == -1) "∞" else stringResource(R.string.ui_1_sx_452426, r), fontSize = 10.sp) }
+                                            label = { Text(if (r == -1) "∞" else stringResource(R.string.ui_1_sx_452426, r), fontSize = 11.sp) }
                                         )
                                     }
                                 }
@@ -819,14 +835,14 @@ fun HifdhReaderScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 Text(stringResource(R.string.ui_reciter_delay_gap_daeccf), fontSize = 11.sp, color = hInkMuted)
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(0, 1, 2, 3, 5).forEach { d ->
                                         FilterChip(
                                             selected = delayBetweenAyahs == d,
                                             onClick = {
                                                 delayBetweenAyahs = d
                                             },
-                                            label = { Text(stringResource(R.string.ui_1_ss_3eb314, d), fontSize = 10.sp) }
+                                            label = { Text(stringResource(R.string.ui_1_ss_3eb314, d), fontSize = 11.sp) }
                                         )
                                     }
                                 }
@@ -834,12 +850,12 @@ fun HifdhReaderScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 Text(stringResource(R.string.ui_range_loop_count_fd0b8f), fontSize = 11.sp, color = hInkMuted)
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(1, 2, 3, 5, 10, -1).forEach { r ->
                                         FilterChip(
                                             selected = rangeLoopCount == r,
                                             onClick = { rangeLoopCount = r },
-                                            label = { Text(if (r == -1) "∞" else stringResource(R.string.ui_1_sx_452426, r), fontSize = 10.sp) }
+                                            label = { Text(if (r == -1) "∞" else stringResource(R.string.ui_1_sx_452426, r), fontSize = 11.sp) }
                                         )
                                     }
                                 }
@@ -1015,7 +1031,10 @@ fun HifdhReaderScreen(
 
                                 // 6. Add to Collection Button (<Bookmark>) — adds whole chunk
                                 IconButton(
-                                    onClick = { showCollectionsPopover = !showCollectionsPopover },
+                                    onClick = {
+                                        showAudioSettingsPopover = false
+                                        showCollectionsPopover = !showCollectionsPopover
+                                    },
                                     enabled = true,
                                     modifier = Modifier.size(38.dp)
                                 ) {
@@ -1025,7 +1044,10 @@ fun HifdhReaderScreen(
                                 // 7. Audio Settings Gear (<Settings>) — highlighted when non-default
                                 val hasNonDefaultAudio = ayahRepeatCount != 1 || delayBetweenAyahs != 0 || rangeLoopCount != 1
                                 IconButton(
-                                    onClick = { showAudioSettingsPopover = !showAudioSettingsPopover },
+                                    onClick = {
+                                        showCollectionsPopover = false
+                                        showAudioSettingsPopover = !showAudioSettingsPopover
+                                    },
                                     enabled = true,
                                     modifier = Modifier
                                         .size(38.dp)

@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">Okuması en kolay bulduğunuz metni veya okumayı seçin.</string>
     <string name="mushaf_name_uthmani">Osman Hafs</string>
@@ -985,4 +984,6 @@
     <string name="ui_time_minutes_ago">%1$s dakika önce</string>
     <string name="ui_time_hours_ago">%1$s saat önce</string>
     <string name="ui_time_days_ago">%1$s gün önce</string>
+<string name="settings_keep_screen_on">Ekranı açık tut</string>
+<string name="settings_keep_screen_on_description">Okurken ekranın kapanmasını önle</string>
 </resources>

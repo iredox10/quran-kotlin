@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">Zaɓi rubutun ko karantawa ka sami mafi sauƙin karantawa.</string>
     <string name="mushaf_name_uthmani">Uthmani Hafs</string>
@@ -982,4 +981,6 @@
     <string name="ui_time_minutes_ago">%1$s min da suka wuce</string>
     <string name="ui_time_hours_ago">%1$s h da suka wuce</string>
     <string name="ui_time_days_ago">%1$s d da suka wuce</string>
+<string name="settings_keep_screen_on">Bar allon a kunne</string>
+<string name="settings_keep_screen_on_description">Hana allon kashewa yayin karatu</string>
 </resources>

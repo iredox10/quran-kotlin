@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">اسکرپٹ کا انتخاب کریں یا پڑھنا آپ کو پڑھنے میں سب سے آسان لگتا ہے۔</string>
     <string name="mushaf_name_uthmani">عثمانی Hafs</string>
@@ -984,4 +983,6 @@
     <string name="ui_time_minutes_ago">%1$s منٹ پہلے</string>
     <string name="ui_time_hours_ago">%1$s گھنٹے پہلے</string>
     <string name="ui_time_days_ago">%1$s دن پہلے</string>
+<string name="settings_keep_screen_on">اسکرین آن رکھیں</string>
+<string name="settings_keep_screen_on_description">تلاوت کے دوران اسکرین کو بند ہونے سے روکیں</string>
 </resources>

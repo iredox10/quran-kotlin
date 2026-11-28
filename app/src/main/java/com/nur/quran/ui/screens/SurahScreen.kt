@@ -697,6 +697,7 @@ fun SurahScreen(
     }
 
     // Reading session duration tracking (foreground-only with 30s checkpoints)
+    com.nur.quran.ui.components.KeepScreenOnWhileReading()
     com.nur.quran.ui.components.TrackReadingSession(key = chapterId) { durationSec ->
         viewModel.logReadingSession(durationSec, "reading", chapterId)
     }

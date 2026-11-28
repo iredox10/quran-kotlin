@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Assisted UI translations; scripture text is never translated by this script. -->
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="mushaf_picker_intro">읽기 가장 쉬운 대본이나 읽기를 선택하십시오.</string>
     <string name="mushaf_name_uthmani">우트마니 Hafs</string>
@@ -985,4 +984,6 @@
     <string name="ui_time_minutes_ago">%1$s분 전</string>
     <string name="ui_time_hours_ago">%1$s 시간 전</string>
     <string name="ui_time_days_ago">%1$s 일 전</string>
+<string name="settings_keep_screen_on">화면 항상 켜기</string>
+<string name="settings_keep_screen_on_description">읽는 동안 화면이 꺼지지 않도록 합니다</string>
 </resources>

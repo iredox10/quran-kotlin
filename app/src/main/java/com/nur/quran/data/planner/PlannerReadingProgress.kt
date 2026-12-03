@@ -9,7 +9,7 @@ object PlannerReadingProgress {
 
     fun markPageRead(current: ReadingPlan, dayNumber: Int, pageNumber: Int, today: String = PlannerEngine.formatPlannerDate()): ReadingPlan {
         val assignment = current.assignments.find { it.dayNumber == dayNumber } ?: return current
-        if (pageNumber !in assignment.pageStart..assignment.pageEnd) return current
+        if (!PlannerEngine.canReadPage(current, assignment, pageNumber)) return current
         val currentReadPages = current.assignmentReadPages[dayNumber] ?: emptyList()
         if (currentReadPages.contains(pageNumber)) return normalizeCompletion(current)
 
@@ -98,6 +98,9 @@ object PlannerReadingProgress {
         val assignment = current.assignments.find { it.dayNumber == dayNumber } ?: return current
         if (slotStart < 0 || slotEnd > assignment.items.size || slotEnd <= slotStart) return current
         val selected = assignment.items.subList(slotStart, slotEnd)
+        val completed = PlannerEngine.getAssignmentProgress(current, assignment).completedRangeValues
+        if (complete && (!PlannerEngine.canReadAssignment(current, assignment) ||
+                assignment.items.take(slotStart).any { it.rangeValue !in completed })) return current
         if (complete) return selected.fold(current) { plan, item -> completeItem(plan, dayNumber, item.rangeValue) }
         val selectedIds = selected.map { it.rangeValue }.toSet()
         val remaining = PlannerEngine.getAssignmentProgress(current, assignment).completedRangeValues.filterNot { it in selectedIds }
@@ -117,6 +120,8 @@ object PlannerReadingProgress {
         if (assignment.items.none { it.rangeValue == rangeValue }) return current
         val existing = PlannerEngine.getAssignmentProgress(current, assignment).completedRangeValues
         if (existing.contains(rangeValue)) return normalizeCompletion(current)
+        if (!PlannerEngine.canReadAssignment(current, assignment) ||
+            assignment.items.takeWhile { it.rangeValue != rangeValue }.any { it.rangeValue !in existing }) return current
         val next = (existing + rangeValue).filter { v -> assignment.items.any { it.rangeValue == v } }
 
         val completedItemsMap = current.assignmentCompletedItems.toMutableMap()

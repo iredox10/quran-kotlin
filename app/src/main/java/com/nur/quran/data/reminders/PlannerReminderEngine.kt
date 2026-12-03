@@ -4,7 +4,6 @@ import com.batoulapps.adhan.*
 import com.batoulapps.adhan.data.DateComponents
 import com.nur.quran.data.planner.*
 import java.time.*
-import kotlin.math.ceil
 
 /** Device-local consent and schedule. Empty times deliberately have no fallback. */
 data class ReminderSettings(
@@ -50,32 +49,33 @@ object PlannerReminderEngine {
 
     fun portions(plan: ReadingPlan?, settings: ReminderSettings, prayers: List<String>, preference: String,
         now: Long, zone: ZoneId, pace: PlannerPagePace? = null): List<ReminderPortion> {
-        if (plan == null || plan.archivedAt != null || !settings.enabled || !settings.valid(prayers, zone)) return emptyList()
+        val orderedPrayers = PRAYER_NAMES.filter { it in prayers }
+        if (plan == null || plan.archivedAt != null || !settings.enabled || !settings.valid(orderedPrayers, zone)) return emptyList()
+        val assignment = PlannerEngine.getResumeAssignment(plan) ?: return emptyList()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        return plan.assignments.filter { runCatching { LocalDate.parse(it.date) in today.minusDays(1)..today.plusDays(1) }.getOrDefault(false) }
-            .flatMap { assignment ->
-                val progress = PlannerEngine.getAssignmentProgress(plan, assignment)
-                if (progress.isComplete) return@flatMap emptyList()
-                val read = plan.assignmentReadPages[assignment.dayNumber].orEmpty().toSet()
-                val date = LocalDate.parse(assignment.date)
-                val calculated = if (settings.source == "calculated") runCatching { prayerTimes(settings, date) }.getOrDefault(emptyMap()) else emptyMap()
-                prayers.mapIndexedNotNull { index, prayer ->
-                    val start = ceil(index.toDouble() / prayers.size * assignment.items.size).toInt()
-                    val end = ceil((index + 1).toDouble() / prayers.size * assignment.items.size).toInt()
-                    val items = assignment.items.subList(start, end)
-                    val pages = items.filterNot { it.rangeValue in progress.completedRangeValues }
-                        .flatMap { (it.pageStart..it.pageEnd).toList() }.distinct().filterNot { it in read }
-                    if (pages.isEmpty()) return@mapIndexedNotNull null
-                    val deadline = if (settings.source == "custom") date.atTime(LocalTime.parse(settings.times.getValue(prayer))).atZone(zone).toInstant().toEpochMilli()
-                    else calculated[prayer]?.plus(when (preference) {
-                        "before" -> 0L
-                        "split" -> settings.windowMinutes * MINUTE / 2
-                        else -> settings.windowMinutes * MINUTE
-                    }) ?: return@mapIndexedNotNull null
-                    ReminderPortion("${plan.id}:${assignment.date}:${assignment.dayNumber}:$prayer:$deadline", plan.id,
-                        assignment.dayNumber, prayer, deadline, pages, pace?.let { it.secondsPerPage * pages.size })
-                }
-            }
+        val date = runCatching { LocalDate.parse(assignment.date) }.getOrNull() ?: return emptyList()
+        if (date !in today.minusDays(1)..today.plusDays(1)) return emptyList()
+        // Scheduling, delivery, snooze and notification links share the dashboard's lock.
+        val slot = PlannerEngine.buildPrayerSlots(plan, assignment, null, activePrayers = orderedPrayers)
+            .firstOrNull { it.status == "current" } ?: return emptyList()
+        val progress = PlannerEngine.getAssignmentProgress(plan, assignment)
+        val read = plan.assignmentReadPages[assignment.dayNumber].orEmpty().toSet()
+        val pages = assignment.items.subList(slot.slotStart, slot.slotEnd)
+            .filterNot { it.rangeValue in progress.completedRangeValues }
+            .flatMap { (it.pageStart..it.pageEnd).toList() }.distinct().filterNot { it in read }
+        if (pages.isEmpty()) return emptyList()
+        val deadline = if (settings.source == "custom")
+            date.atTime(LocalTime.parse(settings.times.getValue(slot.name))).atZone(zone).toInstant().toEpochMilli()
+        else {
+            val calculated = runCatching { prayerTimes(settings, date) }.getOrDefault(emptyMap())
+            calculated[slot.name]?.plus(when (preference) {
+                "before" -> 0L
+                "split" -> settings.windowMinutes * MINUTE / 2
+                else -> settings.windowMinutes * MINUTE
+            }) ?: return emptyList()
+        }
+        return listOf(ReminderPortion("${plan.id}:${assignment.date}:${assignment.dayNumber}:${slot.name}:$deadline", plan.id,
+            assignment.dayNumber, slot.name, deadline, pages, pace?.let { it.secondsPerPage * pages.size }))
     }
 
     /** Collapse missed phases to one, bounded by expiry and a global notification gap. */

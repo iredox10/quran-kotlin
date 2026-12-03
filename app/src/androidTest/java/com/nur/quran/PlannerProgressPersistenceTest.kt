@@ -15,6 +15,59 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PlannerProgressPersistenceTest {
+    @Test fun allCompletionEntryPointsRespectTheCurrentPrayerAndPersistItsUnlock() = runBlocking {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var vm: PlannerViewModel
+            scenario.onActivity { vm = ViewModelProvider(it)[PlannerViewModel::class.java] }
+            val repository = vm.javaClass.getDeclaredField("repository").apply { isAccessible = true }.get(vm) as QuranRepository
+            val mutex = vm.javaClass.getDeclaredField("plannerMutationMutex").apply { isAccessible = true }.get(vm) as Mutex
+            val oldPlans = repository.getAllPlans()
+            val oldId = repository.getActivePlannerId()
+            val plan = PlannerEngine.buildReadingPlanner("page", 2, PlannerEngine.formatPlannerDate(), 1, 22, chapters = emptyList())
+            suspend fun awaitPlan() = withTimeout(15000) {
+                while (vm.activePlan.value?.id != plan.id) delay(50)
+            }
+            try {
+                scenario.onActivity { vm.setActivePlan(plan) }
+                awaitPlan()
+                scenario.onActivity {
+                    vm.setLastReadPosition(11)
+                    vm.markPageRead(1, 11)
+                    vm.markPageRead(2, 12)
+                    vm.markPlannerItemComplete(1, "4")
+                    vm.setPlannerAssignmentProgress(1, 11)
+                    vm.markAssignmentCompleted(1)
+                    vm.toggleAssignmentCompleted(1)
+                    vm.setPrayerSlotCompleted(1, 3, 5, true)
+                }
+                // Wait for queued writes and assert the stored state, not just the UI snapshot.
+                mutex.withLock {
+                    assertTrue(vm.activePlan.value!!.assignmentReadPages.isEmpty())
+                    assertNull(vm.activePlan.value!!.lastReadPage)
+                    assertEquals(0, PlannerEngine.getAssignmentProgress(vm.activePlan.value!!, plan.assignments.first()).completedCount)
+                }
+                assertNull(withContext(Dispatchers.Main) { vm.advancePlannerPage(plan.id, 1, 11) })
+                for (page in 1..2) {
+                    assertEquals(page + 1 to false, withContext(Dispatchers.Main) { vm.advancePlannerPage(plan.id, 1, page) })
+                    assertEquals("Fajr", PlannerEngine.buildPrayerSlots(vm.activePlan.value!!, plan.assignments.first(), null)
+                        .single { it.status == "current" }.name)
+                }
+                assertEquals(4 to false, withContext(Dispatchers.Main) { vm.advancePlannerPage(plan.id, 1, 3) })
+                val stored = repository.getAllPlans().single { it.id == plan.id }
+                assertEquals(listOf(1, 2, 3), stored.assignmentReadPages[1])
+                assertEquals("Dhuhr", PlannerEngine.buildPrayerSlots(stored, stored.assignments.first(), null)
+                    .single { it.status == "current" }.name)
+                assertNull(withContext(Dispatchers.Main) { vm.advancePlannerPage("stale-plan", 1, 4) })
+                assertNull(withContext(Dispatchers.Main) { vm.advancePlannerPage(plan.id, 1, 6) })
+                scenario.onActivity { vm.setPrayerSlotCompleted(1, 0, 3, false) }
+                mutex.withLock { assertEquals(1, PlannerEngine.getAssignmentReadingPageLimit(vm.activePlan.value!!, plan.assignments.first())) }
+                assertNull(withContext(Dispatchers.Main) { vm.advancePlannerPage(plan.id, 1, 4) })
+            } finally {
+                mutex.withLock { repository.savePlannerSelection(oldPlans, oldId) }
+            }
+        }
+    }
+
     @Test fun queuedResumeWritesPreserveReadMarkersAndPersistAcrossReload() = runBlocking {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var vm: PlannerViewModel

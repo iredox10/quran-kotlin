@@ -56,7 +56,7 @@ class PlannerReadingProgressTest {
         assertEquals(1, PlannerEngine.getResumeAssignment(initial, "2026-11-03")?.dayNumber)
         val completed = PlannerReadingProgress.setItemCount(initial,1,2)
         assertEquals(2, PlannerEngine.getResumeAssignment(completed, "2026-11-03")?.dayNumber)
-        assertEquals(2, PlannerEngine.getResumeAssignment(plan(), "2026-11-02")?.dayNumber)
+        assertEquals(1, PlannerEngine.getResumeAssignment(plan(), "2026-11-02")?.dayNumber)
     }
     @Test fun streakRecoversAfterMissedDaysAndUsesActualReadingDates() {
         assertEquals(3, PlannerEngine.getReadingStreak(setOf("2026-11-01", "2026-11-07", "2026-11-08", "2026-11-09"), "2026-11-09"))

@@ -321,6 +321,7 @@ fun PlanProgressTab(
                             Spacer(modifier = Modifier.height(10.dp))
                             Button(
                                 onClick = { onReadAssignment(sel.dayNumber) },
+                                enabled = PlannerEngine.canReadAssignment(planner, sel),
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = hTeal),
                                 modifier = Modifier.fillMaxWidth()

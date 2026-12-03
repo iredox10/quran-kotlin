@@ -1121,29 +1121,29 @@ object PlannerEngine {
         return streak
     }
 
-    /** Resume the actual unfinished assignment last visited, including overdue days. */
+    /** Unfinished work is sequential; saved positions must not bypass earlier assignments. */
+    @Suppress("UNUSED_PARAMETER") // Keep existing callers that pass a date compatible.
     fun getResumeAssignment(plan: ReadingPlan, today: String = formatPlannerDate()): PlannerAssignment? {
-        val unfinished = plan.assignments.filterNot { getAssignmentProgress(plan, it).isComplete }
-        plan.lastReadPage?.let { page ->
-            unfinished.firstOrNull { page in it.pageStart..it.pageEnd }?.let { return it }
-        }
-        val started = plan.lastReadPage != null || plan.assignments.any { getAssignmentProgress(plan, it).readPagesCount > 0 }
-        return if (started) unfinished.firstOrNull()
-            else getCurrentAssignment(plan, today)?.takeIf { current -> unfinished.any { it.dayNumber == current.dayNumber } } ?: unfinished.firstOrNull()
+        return plan.assignments.firstOrNull { !getAssignmentProgress(plan, it).isComplete }
     }
 
-    /** Prefer the actual unfinished page; a saved completed page advances without losing earlier gaps. */
+    fun canReadAssignment(plan: ReadingPlan, assignment: PlannerAssignment): Boolean =
+        getAssignmentProgress(plan, assignment).isComplete || getResumeAssignment(plan)?.dayNumber == assignment.dayNumber
+
+    /** Completed pages may be revisited; unread pages must be completed in order. */
+    fun getAssignmentReadingPageLimit(plan: ReadingPlan, assignment: PlannerAssignment): Int =
+        if (getAssignmentProgress(plan, assignment).isComplete) assignment.pageEnd
+        else getAssignmentResumePageNumber(plan, assignment)
+
+    fun canReadPage(plan: ReadingPlan, assignment: PlannerAssignment, page: Int): Boolean =
+        canReadAssignment(plan, assignment) && page in assignment.pageStart..getAssignmentReadingPageLimit(plan, assignment) &&
+            assignment.items.any { page in it.pageStart..it.pageEnd }
+
+    /** Legacy/cloud resume positions never unlock an unread prayer portion. */
     fun getAssignmentReadingResumePage(plan: ReadingPlan, assignment: PlannerAssignment): Int {
-        val saved = plan.lastReadPage?.takeIf { it in assignment.pageStart..assignment.pageEnd }
-            ?: return getAssignmentResumePageNumber(plan, assignment)
-        val progress = getAssignmentProgress(plan, assignment)
-        if (progress.isComplete) return saved
-        val explicitPages = plan.assignmentReadPages[assignment.dayNumber].orEmpty().toSet()
-        fun isRead(page: Int) = page in explicitPages || assignment.items.any {
-            it.rangeValue in progress.completedRangeValues && page in it.pageStart..it.pageEnd
-        }
-        return (saved..assignment.pageEnd).firstOrNull { !isRead(it) }
-            ?: getAssignmentResumePageNumber(plan, assignment)
+        return if (getAssignmentProgress(plan, assignment).isComplete)
+            plan.lastReadPage?.takeIf { it in assignment.pageStart..assignment.pageEnd } ?: assignment.pageStart
+        else getAssignmentResumePageNumber(plan, assignment)
     }
 
     // ── Resume Page Number ──────────────────────────────────────────────
@@ -1157,7 +1157,8 @@ object PlannerEngine {
         // Web parity (planner.js:758-759): `pageStart || 1`, `pageEnd || start`.
         val start = assignment.pageStart.takeIf { it != 0 } ?: 1
         val end = assignment.pageEnd.takeIf { it != 0 } ?: start
-        for (p in start..end) {
+        val assignedPages = assignment.items.flatMap { (it.pageStart..it.pageEnd).toList() }.toSortedSet()
+        for (p in assignedPages.filter { it in start..end }) {
             if (explicitReadPages.contains(p)) continue
             var coveredByItem = false
             for (item in assignment.items) {
@@ -1315,16 +1316,13 @@ object PlannerEngine {
     val total = items.size
     val numSlots = sortedPrayers.size.coerceAtLeast(1)
     val completedRangeValues = getAssignmentProgress(plan, todayAssignment).completedRangeValues
-    val resumePage = getAssignmentReadingResumePage(plan, todayAssignment)
     fun slotItems(index: Int): List<PlannerItem> {
         val start = ceil(index.toDouble() / numSlots * total).toInt()
         val end = ceil((index + 1).toDouble() / numSlots * total).toInt()
         return items.subList(start.coerceAtMost(total), end.coerceAtMost(total))
     }
     val pendingSlots = sortedPrayers.indices.filter { index -> slotItems(index).any { it.rangeValue !in completedRangeValues } }
-    val currentSlot = pendingSlots.firstOrNull { index -> slotItems(index).any {
-        it.rangeValue !in completedRangeValues && resumePage in it.pageStart..it.pageEnd
-    } } ?: pendingSlots.firstOrNull()
+    val currentSlot = pendingSlots.firstOrNull()
 
     return sortedPrayers.mapIndexed { i, name ->
         val slotStart = ceil((i.toDouble() / numSlots) * total).toInt()
@@ -1334,12 +1332,11 @@ object PlannerEngine {
         val doneInSlot = slotItems.count { completedRangeValues.contains(it.rangeValue) }
 
         val isComplete = count > 0 && doneInSlot >= count
-        // A skipped earlier page stays pending; Resume follows the actual saved reading page.
+        // A later saved page cannot unlock a slot while an earlier slot is unfinished.
         val status = when {
             count == 0 -> "empty"
             isComplete -> "completed"
             i == currentSlot -> "current"
-            currentSlot != null && i < currentSlot -> "upcoming"
             else -> "locked"
         }
 

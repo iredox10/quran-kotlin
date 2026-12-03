@@ -42,12 +42,11 @@ class PlannerViewModel @Inject constructor(
         refreshPlannerData()
         val target = reminders.target(key) ?: return@withLock null
         val plan = _activePlan.value?.takeIf { it.id == target.planId } ?: return@withLock null
-        val assignment = plan.assignments.firstOrNull { it.dayNumber == target.day } ?: return@withLock null
-        val unread = PlannerEngine.splitAssignmentReadPages(plan, assignment).second
-        val page = target.pages.firstOrNull { it in unread } ?: return@withLock null
+        val assignment = PlannerEngine.getResumeAssignment(plan) ?: return@withLock null
+        val page = PlannerEngine.getAssignmentReadingResumePage(plan, assignment)
         persistActivePlan(plan.copy(lastReadPage = page, lastReadVerseKey = null))
         reminders.cancelVisible(key)
-        target.day
+        assignment.dayNumber
     }
 
     private val plannerPrefs by lazy {
@@ -412,7 +411,7 @@ class PlannerViewModel @Inject constructor(
     fun recordPlannerResume(dayNumber: Int, page: Int) {
         val plan = _activePlan.value ?: return
         val assignment = plan.assignments.find { it.dayNumber == dayNumber } ?: return
-        if (page !in assignment.pageStart..assignment.pageEnd) return
+        if (!PlannerEngine.canReadPage(plan, assignment, page)) return
         if (plan.lastReadPage != page) setLastReadPosition(page)
         viewModelScope.launch {
             val chapter = (_chapters.value.ifEmpty { repository.getChaptersFlow().firstOrNull().orEmpty() }).firstOrNull { page in it.pagesStart..it.pagesEnd } ?: return@launch
@@ -474,21 +473,38 @@ class PlannerViewModel @Inject constructor(
         PlannerReadingProgress.markPageRead(it, dayNumber, pageNumber)
     }
 
-    /**
-     * Web: setPlannerAssignmentProgress — clamp count, take first N items as
-     * completed, stamp/clear completion date, recompute completedDays.
-     * Used by prayer-slot mark/undo on the dashboard.
-     */
-    fun setPlannerAssignmentProgress(dayNumber: Int, completedCount: Int) = updateActivePlan {
-        PlannerReadingProgress.setItemCount(it, dayNumber, completedCount)
+    /** Complete and advance against one current snapshot, including rapid taps and remote changes. */
+    suspend fun advancePlannerPage(planId: String, dayNumber: Int, page: Int): Pair<Int, Boolean>? = plannerMutationMutex.withLock {
+        val current = _activePlan.value?.takeIf { it.id == planId } ?: return@withLock null
+        val assignment = current.assignments.find { it.dayNumber == dayNumber } ?: return@withLock null
+        if (!PlannerEngine.canReadPage(current, assignment, page)) return@withLock null
+        val updated = PlannerReadingProgress.markPageRead(current, dayNumber, page)
+        if (updated != current) persistActivePlan(updated)
+        val complete = PlannerEngine.getAssignmentProgress(updated, assignment).isComplete
+        val limit = PlannerEngine.getAssignmentReadingPageLimit(updated, assignment)
+        val next = assignment.items.flatMap { (it.pageStart..it.pageEnd).toList() }
+            .filter { it > page && it <= limit }.minOrNull() ?: limit
+        next to complete
     }
 
     /**
-     * Web: markPlannerItemComplete — union a single item rangeValue into the
-     * day's completed items (used by the reader's per-item Done button).
+     * Legacy count updates may undo progress, but cannot bulk-complete unread work.
+     */
+    fun setPlannerAssignmentProgress(dayNumber: Int, completedCount: Int) = updateActivePlan {
+        val assignment = it.assignments.find { a -> a.dayNumber == dayNumber }
+        if (assignment == null || completedCount > PlannerEngine.getAssignmentProgress(it, assignment).completedCount) it
+        else PlannerReadingProgress.setItemCount(it, dayNumber, completedCount)
+    }
+
+    /**
+     * Validate the actual prayer partition before applying a slot action.
      */
     fun setPrayerSlotCompleted(dayNumber: Int, slotStart: Int, slotEnd: Int, complete: Boolean) = updateActivePlan {
-        PlannerReadingProgress.setPrayerSlotCompleted(it, dayNumber, slotStart, slotEnd, complete)
+        val assignment = it.assignments.find { a -> a.dayNumber == dayNumber }
+        val slot = PlannerEngine.buildPrayerSlots(it, assignment, null, activePrayers = _activePrayers.value)
+            .find { s -> s.slotStart == slotStart && s.slotEnd == slotEnd }
+        if (complete && slot?.status != "current") it
+        else PlannerReadingProgress.setPrayerSlotCompleted(it, dayNumber, slotStart, slotEnd, complete)
     }
 
     fun markPlannerItemComplete(dayNumber: Int, rangeValue: String) = updateActivePlan {
@@ -497,21 +513,23 @@ class PlannerViewModel @Inject constructor(
 
     fun toggleAssignmentCompleted(dayNumber: Int) = updateActivePlan { current ->
         val assignment = current.assignments.find { it.dayNumber == dayNumber }
-        if (assignment == null) current else PlannerReadingProgress.setItemCount(current, dayNumber,
-            if (PlannerEngine.getAssignmentProgress(current, assignment).isComplete) 0 else assignment.items.size)
+        if (assignment == null || !PlannerEngine.getAssignmentProgress(current, assignment).isComplete) current
+        else PlannerReadingProgress.setItemCount(current, dayNumber, 0)
     }
 
     /**
-     * Web parity: markAssignmentCompleted — ensures the assignment is marked completed
-     * without unmarking if already complete.
+     * Normalize completed work only; finishing a day must never fill unread gaps.
      */
     fun markAssignmentCompleted(dayNumber: Int) = updateActivePlan { current ->
         val assignment = current.assignments.find { it.dayNumber == dayNumber }
-        if (assignment == null) current else PlannerReadingProgress.setItemCount(current, dayNumber, assignment.items.size)
+        if (assignment == null || !PlannerEngine.getAssignmentProgress(current, assignment).isComplete) current
+        else PlannerReadingProgress.setItemCount(current, dayNumber, assignment.items.size)
     }
 
     fun setLastReadPosition(pageNumber: Int, verseKey: String? = null) = updateActivePlan {
-        it.copy(lastReadPage = pageNumber, lastReadVerseKey = verseKey ?: it.lastReadVerseKey.takeIf { _ -> it.lastReadPage == pageNumber })
+        val assignment = it.assignments.firstOrNull { a -> PlannerEngine.canReadPage(it, a, pageNumber) }
+        if (assignment == null) it else it.copy(lastReadPage = pageNumber,
+            lastReadVerseKey = verseKey ?: it.lastReadVerseKey.takeIf { _ -> it.lastReadPage == pageNumber })
     }
 
     fun rebalancePlan(strategy: String, customDurationDays: Int? = null) {

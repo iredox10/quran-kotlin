@@ -8,22 +8,22 @@ class PlannerPrayerResumeTest {
         .copy(assignmentReadPages=mapOf(1 to listOf(1,2,4,5)),lastReadPage=page)
     private fun slots(plan: ReadingPlan) = PlannerEngine.buildPrayerSlots(plan,plan.assignments[0],null)
 
-    @Test fun resumeFollowsAsrWhenFajrHasAGapAndDhuhrIsComplete() {
+    @Test fun resumeReturnsToFajrWhenALaterPrayerWasPreviouslyVisited() {
         val plan = plan()
         val slots = slots(plan)
-        assertEquals("upcoming",slots[0].status)
+        assertEquals("current",slots[0].status)
         assertEquals(2,slots[0].doneInSlot)
         assertEquals("completed",slots[1].status)
-        assertEquals("current",slots[2].status)
+        assertEquals("locked",slots[2].status)
         assertEquals("locked",slots[3].status)
-        assertEquals(6,PlannerEngine.getAssignmentReadingResumePage(plan,plan.assignments[0]))
+        assertEquals(3,PlannerEngine.getAssignmentReadingResumePage(plan,plan.assignments[0]))
     }
-    @Test fun aSavedCompletedPageAdvancesToTheNextReadingSlotRatherThanAnEarlierGap() {
+    @Test fun aSavedCompletedPageCannotBypassAnEarlierGap() {
         val plan = plan(5)
-        assertEquals(6,PlannerEngine.getAssignmentReadingResumePage(plan,plan.assignments[0]))
-        assertEquals("Asr",slots(plan).single { it.status=="current" }.name)
+        assertEquals(3,PlannerEngine.getAssignmentReadingResumePage(plan,plan.assignments[0]))
+        assertEquals("Fajr",slots(plan).single { it.status=="current" }.name)
     }
-    @Test fun markingAndUndoingFajrDoesNotEraseDhuhrOrMoveTheResumePoint() {
+    @Test fun undoingFajrRelocksLaterPrayersWithoutErasingTheirSavedProgress() {
         val initial = plan()
         val fajr = slots(initial)[0]
         val marked = PlannerReadingProgress.setPrayerSlotCompleted(initial,1,fajr.slotStart,fajr.slotEnd,true)
@@ -33,7 +33,7 @@ class PlannerPrayerResumeTest {
         assertEquals("completed",slots(undone)[1].status)
         assertEquals(0,slots(undone)[0].doneInSlot)
         assertEquals(6,undone.lastReadPage)
-        assertEquals("Asr",slots(undone).single { it.status=="current" }.name)
+        assertEquals("Fajr",slots(undone).single { it.status=="current" }.name)
     }
     @Test fun partialReadingCountsForStreakAndLegacyPlansDefaultToNoInventedDates() {
         val original = PlannerEngine.buildReadingPlanner("page",1,"2026-11-09",1,11,chapters=emptyList())

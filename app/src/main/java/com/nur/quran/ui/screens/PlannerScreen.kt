@@ -225,8 +225,8 @@ fun PlannerScreen(
             val currentDay = overview?.currentDayNumber ?: 1
 
             val todayAssignment = remember(plan, todayStr) {
-                // Web parity (Planner.jsx): date match, else current-day fallback, else null.
-                PlannerEngine.getCurrentAssignment(plan, todayStr)
+                // Missed work stays current until complete, even after its scheduled date.
+                PlannerEngine.getResumeAssignment(plan, todayStr) ?: PlannerEngine.getCurrentAssignment(plan, todayStr)
             }
 
             val todayProgress = remember(plan, todayAssignment) {
@@ -383,9 +383,6 @@ fun PlannerScreen(
                                 prayerSlots = prayerSlots,
                                 onStartReading = {
                                     todayAssignment?.let { onReadAssignment(it.dayNumber) }
-                                },
-                                onMarkPrayerDone = { slot ->
-                                    todayAssignment?.let { plannerViewModel.setPrayerSlotCompleted(it.dayNumber, slot.slotStart, slot.slotEnd, true) }
                                 },
                                 onUndoPrayer = { slot ->
                                     todayAssignment?.let { plannerViewModel.setPrayerSlotCompleted(it.dayNumber, slot.slotStart, slot.slotEnd, false) }

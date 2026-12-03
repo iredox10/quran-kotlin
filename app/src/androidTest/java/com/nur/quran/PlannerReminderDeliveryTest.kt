@@ -57,6 +57,36 @@ class PlannerReminderDeliveryTest {
     }
     private fun notification() = context.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.id == PlannerReminderCoordinator.NOTIFICATION_ID }
 
+    @Test fun lockedPrayerNotificationsAndStaleLinksAreInvalidatedAfterProgressAndUndo() = fixture { reminders, dao, plan ->
+        context.getSharedPreferences("PlannerSettings", Context.MODE_PRIVATE).edit()
+            .putStringSet("active_prayers", PRAYER_NAMES.toSet()).commit()
+        context.getSharedPreferences("PlannerReminderDelivery", Context.MODE_PRIVATE).edit().clear().commit()
+        val time = LocalTime.now().withSecond(0).withNano(0).toString()
+        reminders.save(ReminderSettings(enabled = true, confirmed = true, times = PRAYER_NAMES.associateWith { time }))
+        reminders.rebuild(force = true, deliver = true)
+        val fajr = reminders.next.value!!.portion
+        assertEquals("Fajr", fajr.prayer)
+        assertEquals(listOf(1, 2), fajr.pages)
+        assertNotNull(notification())
+        val complete = PlannerReadingProgress.markPageRead(PlannerReadingProgress.markPageRead(plan, 1, 1), 1, 2)
+        dao.insertCacheEntry(ApiResponseCacheEntity("planner_all_plans", Gson().toJson(listOf(complete))))
+        reminders.rebuild(force = true)
+        val dhuhr = reminders.next.value!!.portion
+        assertEquals("Dhuhr", dhuhr.prayer)
+        assertNull(reminders.target(fajr.key))
+        assertNull(notification())
+        assertNotNull(reminders.target(dhuhr.key))
+        val undone = PlannerReadingProgress.setPrayerSlotCompleted(complete, 1, 0, 2, false)
+        dao.insertCacheEntry(ApiResponseCacheEntity("planner_all_plans", Gson().toJson(listOf(undone))))
+        reminders.rebuild(force = true)
+        assertEquals("Fajr", reminders.next.value!!.portion.prayer)
+        assertNull(reminders.target(dhuhr.key))
+        // Notification lookup and snooze must not mark any pages complete.
+        val before = dao.getCacheEntry("planner_all_plans")!!.dataJson
+        reminders.snooze(dhuhr.key)
+        assertEquals(before, dao.getCacheEntry("planner_all_plans")!!.dataJson)
+    }
+
     @Test fun dueDeliveryIsDeduplicatedAndOutsideCompletionCancelsIt() = fixture { reminders, dao, plan ->
         // First delivery must arrive through the real AlarmManager + receiver path.
         withTimeout(20_000) { while (notification() == null) delay(100) }

@@ -3,6 +3,7 @@ package com.nur.quran
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,6 +14,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nur.quran.data.planner.*
 import com.nur.quran.ui.components.planner.PlanTodayTab
+import com.nur.quran.ui.screens.PlannerReaderScreen
+import com.nur.quran.ui.viewmodels.PlannerViewModel
+import com.nur.quran.ui.viewmodels.SurahViewModel
+import com.nur.quran.data.repository.QuranRepository
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,7 +35,43 @@ class PlannerPrayerResumeUiTest {
         for (i in 0 until node.childCount) find(node.getChild(i),label)?.let { return it }
         return null
     }
-    @Test fun resumeBelongsToAsrRatherThanTheEarlierFajrGap() {
+
+    @Test fun futureDayAndSavedPageCannotBypassTheCurrentPrayerInTheReader() = runBlocking {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var vm: PlannerViewModel
+            scenario.onActivity { vm = ViewModelProvider(it)[PlannerViewModel::class.java] }
+            val repository = vm.javaClass.getDeclaredField("repository").apply { isAccessible = true }.get(vm) as QuranRepository
+            val mutex = vm.javaClass.getDeclaredField("plannerMutationMutex").apply { isAccessible = true }.get(vm) as Mutex
+            val oldPlans = repository.getAllPlans()
+            val oldId = repository.getActivePlannerId()
+            val plan = PlannerEngine.buildReadingPlanner("page", 2, PlannerEngine.formatPlannerDate(), 1, 22, chapters = emptyList())
+                .copy(assignmentReadPages = mapOf(1 to listOf(1, 2, 4, 5)), lastReadPage = 20)
+            suspend fun awaitNode(label: String): AccessibilityNodeInfo = withTimeout(15000) {
+                var node = find(instrumentation.uiAutomation.rootInActiveWindow, label)
+                while (node == null) { delay(100); node = find(instrumentation.uiAutomation.rootInActiveWindow, label) }
+                node
+            }
+            try {
+                scenario.onActivity { vm.setActivePlan(plan) }
+                withTimeout(15000) { while (vm.activePlan.value?.id != plan.id) delay(50) }
+                scenario.onActivity { activity -> activity.setContent {
+                    PlannerReaderScreen(2, vm, ViewModelProvider(activity)[SurahViewModel::class.java], {})
+                } }
+                val page = awaitNode("Page 3 / 11")
+                var button: AccessibilityNodeInfo? = page
+                while (button != null && !button.isClickable) button = button.parent
+                assertTrue(button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
+                awaitNode("Jump to Page")
+                awaitNode("Assignment range: 1 – 3")
+                assertFalse(PlannerEngine.getAssignmentProgress(vm.activePlan.value!!, plan.assignments.first()).isComplete)
+                assertEquals(3, PlannerEngine.getAssignmentReadingPageLimit(vm.activePlan.value!!, plan.assignments.first()))
+            } finally {
+                mutex.withLock { repository.savePlannerSelection(oldPlans, oldId) }
+            }
+        }
+    }
+
+    @Test fun resumeBelongsToTheEarliestUnfinishedPrayer() {
         val plan = PlannerEngine.buildReadingPlanner("page",1,PlannerEngine.formatPlannerDate(),1,11,chapters=emptyList())
             .copy(assignmentReadPages=mapOf(1 to listOf(1,2,4,5)),lastReadPage=6)
         val assignment = plan.assignments[0]
@@ -38,7 +82,7 @@ class PlannerPrayerResumeUiTest {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     PlanTodayTab(plan,assignment,36,progress.readPagesCount,11,"Pages",14,
                         PlannerEngine.buildPrayerSlots(plan,assignment,null),
-                        { clicks.incrementAndGet() }, {}, {}, {}, {})
+                        { clicks.incrementAndGet() }, {}, {}, {})
                 }
             } } }
             var resume: AccessibilityNodeInfo? = null
@@ -58,12 +102,12 @@ class PlannerPrayerResumeUiTest {
                 }
             }
             assertNotNull("Resume action must exist",resume)
-            val asr = find(instrumentation.uiAutomation.rootInActiveWindow,"Asr")
-            assertNotNull("Asr card must be visible with Resume",asr)
+            val fajr = find(instrumentation.uiAutomation.rootInActiveWindow,"Fajr")
+            assertNotNull("Fajr card must be visible with Resume",fajr)
             val buttonBounds = android.graphics.Rect().also { resume!!.getBoundsInScreen(it) }
-            val asrBounds = android.graphics.Rect().also { asr!!.getBoundsInScreen(it) }
+            val fajrBounds = android.graphics.Rect().also { fajr!!.getBoundsInScreen(it) }
             val tolerance = instrumentation.targetContext.resources.displayMetrics.density * 48
-            assertTrue("Resume must align with Asr, not Fajr",kotlin.math.abs(buttonBounds.centerY()-asrBounds.centerY()) < tolerance)
+            assertTrue("Resume must align with unfinished Fajr",kotlin.math.abs(buttonBounds.centerY()-fajrBounds.centerY()) < tolerance)
             var button = resume
             while (button != null && !button!!.isClickable) button = button!!.parent
             assertTrue(button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)

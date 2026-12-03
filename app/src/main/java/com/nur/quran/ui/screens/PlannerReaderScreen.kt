@@ -88,6 +88,24 @@ fun PlannerReaderScreen(
     surahViewModel: SurahViewModel,
     onBack: () -> Unit
 ) {
+    val plan by plannerViewModel.activePlan.collectAsState()
+    val requested = plan?.assignments?.find { it.dayNumber == dayNumber }
+    val accessible = plan?.let { current ->
+        requested?.takeIf { PlannerEngine.canReadAssignment(current, it) }
+            ?: PlannerEngine.getResumeAssignment(current)
+    }
+    key(plan?.id, accessible?.dayNumber ?: dayNumber) {
+        PlannerAssignmentReaderScreen(accessible?.dayNumber ?: dayNumber, plannerViewModel, surahViewModel, onBack)
+    }
+}
+
+@Composable
+private fun PlannerAssignmentReaderScreen(
+    dayNumber: Int,
+    plannerViewModel: PlannerViewModel,
+    surahViewModel: SurahViewModel,
+    onBack: () -> Unit
+) {
     val activePlan by plannerViewModel.activePlan.collectAsState()
     val assignment = remember(activePlan, dayNumber) {
         activePlan?.assignments?.find { it.dayNumber == dayNumber }
@@ -116,6 +134,11 @@ fun PlannerReaderScreen(
         activePlan?.let { PlannerEngine.getAssignmentReadingResumePage(it, assignment) } ?: pageStart
     }
     var currentPage by remember(activePlan?.id, dayNumber) { mutableStateOf(resumePage) }
+    val readingPageLimit = PlannerEngine.getAssignmentReadingPageLimit(activePlan!!, assignment)
+    LaunchedEffect(readingPageLimit) {
+        // Revalidate after undo, schedule changes, or incoming cloud state.
+        currentPage = currentPage.coerceIn(pageStart, readingPageLimit)
+    }
 
     val existingReflection = activePlan?.assignmentReflections?.get(dayNumber) ?: ""
     // Key on plan+day identity: rekeying on the text value would wipe in-progress
@@ -185,34 +208,29 @@ fun PlannerReaderScreen(
         isDarkThemeGlobal = hifdhPrefs.getBoolean("is_dark_theme", false)
     }
 
+    val coroutineScope = rememberCoroutineScope()
+    var advancingPage by remember { mutableStateOf(false) }
     val advanceToNextPage: () -> Unit = {
-        plannerViewModel.markPageRead(dayNumber, currentPage)
-        if (currentPage < pageEnd) {
-            currentPage++
-        } else {
-            plannerViewModel.markAssignmentCompleted(dayNumber)
-            showCelebrationDialog = true
+        if (!advancingPage) {
+            advancingPage = true
+            coroutineScope.launch {
+                try {
+                    plannerViewModel.advancePlannerPage(activePlan!!.id, dayNumber, currentPage)?.let { (next, complete) ->
+                        currentPage = next
+                        if (complete) showCelebrationDialog = true
+                    }
+                } finally { advancingPage = false }
+            }
         }
     }
 
     // Navigation restores each page's saved reading position in either direction.
     val goToPrevPage: () -> Unit = {
-        if (currentPage > pageStart) currentPage--
+        assignment.items.flatMap { (it.pageStart..it.pageEnd).toList() }
+            .filter { it < currentPage }.maxOrNull()?.let { currentPage = it }
     }
 
-    // Seamless Audio Autoplay across pages in assignment (web parity: PlannerReader.jsx:450-480)
-    var wasAudioPlaying by remember { mutableStateOf(false) }
-    var shouldAutoPlayNextPage by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isPlaying, playingVerseKey) {
-        if (wasAudioPlaying && !isPlaying && playingVerseKey == null) {
-            if (currentPage < pageEnd) {
-                shouldAutoPlayNextPage = true
-                advanceToNextPage()
-            }
-        }
-        wasAudioPlaying = isPlaying
-    }
+    // Stopping or finishing audio is not an explicit page-completion action.
 
     // ── Reader HUD & Auto-Scroll ──────────────────────────────
     val lazyListState = rememberLazyListState()
@@ -224,7 +242,6 @@ fun PlannerReaderScreen(
         currentMushaf.id, isReadingMode, selectedArabicFontName, arabicFontScale,
         translationFontScale).joinToString("|")
     var pagePositionReady by remember(readerPositionKey) { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
     var isAutoScrollActive by remember { mutableStateOf(false) }
     var isAutoScrollPaused by remember { mutableStateOf(false) }
     var autoScrollSpeed by remember { mutableIntStateOf(3) }
@@ -578,7 +595,8 @@ fun PlannerReaderScreen(
                     onNext = advanceToNextPage,
                     onPrevious = goToPrevPage,
                     onPageClick = { showPageJumpDialog = true },
-                    onFinish = advanceToNextPage
+                    onFinish = advanceToNextPage,
+                    isCompleted = isDayCompleted
                 )
             }
         }
@@ -1291,9 +1309,9 @@ fun PlannerReaderScreen(
         PageJumpDialog(
             currentPage = currentPage,
             pageStart = pageStart,
-            pageEnd = pageEnd,
+            pageEnd = readingPageLimit,
             onPageSelected = { selectedPage ->
-                currentPage = selectedPage
+                if (PlannerEngine.canReadPage(activePlan!!, assignment, selectedPage)) currentPage = selectedPage
             },
             onDismiss = { showPageJumpDialog = false }
         )
@@ -1404,7 +1422,7 @@ fun PageJumpDialog(
     onPageSelected: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var targetPage by remember { mutableIntStateOf(currentPage) }
+    var targetPage by remember(currentPage, pageStart, pageEnd) { mutableIntStateOf(currentPage.coerceIn(pageStart, pageEnd)) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(

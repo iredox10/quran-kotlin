@@ -6,7 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlannerOutsideReadingTest {
-    // Pin the actual reader position; an unstarted overdue plan opens its current scheduled day.
+    // Start at the first unfinished page, independently of saved navigation positions.
     private fun plan() = PlannerEngine.buildReadingPlanner("page", 3, "2026-11-01", 1, 9, chapters = emptyList()).copy(lastReadPage = 1)
     private fun record(plan: ReadingPlan, first: Int = 1, last: Int = 2, id: String = "outside-1", date: String = "2026-11-03") =
         PlannerOutsideReadings.record(plan, first, last, date, PlannerOutsideReadings.MANUAL,
@@ -116,7 +116,7 @@ class PlannerOutsideReadingTest {
         fun row(plan: ReadingPlan): Map<*, *> = gson.fromJson(gson.toJson(plan), Map::class.java)
         val original = plan()
         val first = record(original, first = 1, last = 2)
-        val second = record(original.copy(lastReadPage = 4), first = 4, last = 5, id = "other-device")
+        val second = record(original.copy(lastReadPage = 4, assignmentReadPages = mapOf(1 to listOf(1, 2, 3))), first = 4, last = 5, id = "other-device")
         val merged = mergePlannerRow(row(first.plan), row(second.plan))
         val replayed = mergePlannerRow(merged, row(first.plan))
         val restored = PlannerEngine.parseReadingPlan(gson.toJson(replayed), gson)!!
@@ -170,7 +170,7 @@ class PlannerOutsideReadingTest {
     }
 
     @Test fun `page count and last page start at the current active planner position`() {
-        val active = plan().copy(lastReadPage = 4)
+        val active = plan().copy(lastReadPage = 4, assignmentReadPages = mapOf(1 to listOf(1, 2, 3)))
         assertEquals(4, PlannerOutsideReadings.currentPage(active))
         assertEquals(5, PlannerOutsideReadings.lastPage(active, 4, 2, true))
         assertEquals(5, PlannerOutsideReadings.lastPage(active, 4, 5, false))

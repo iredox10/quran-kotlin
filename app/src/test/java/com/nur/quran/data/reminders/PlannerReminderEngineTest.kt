@@ -28,13 +28,21 @@ class PlannerReminderEngineTest {
         assertTrue(portions(plan = null).isEmpty())
     }
     @Test fun eachSlotMatchesThePlannerPartitionForUnevenDays() {
-        val plan = plan(7)
+        var plan = plan(7)
         val slots = PlannerEngine.buildPrayerSlots(plan, plan.assignments.first(), null)
-        val portions = portions(plan)
-        slots.forEach { slot -> assertEquals(plan.assignments.first().items.subList(slot.slotStart, slot.slotEnd).map { it.pageStart }, portions.first { it.prayer == slot.name }.pages) }
+        slots.forEach { slot ->
+            val portion = portions(plan).single()
+            assertEquals(slot.name, portion.prayer)
+            assertEquals(plan.assignments.first().items.subList(slot.slotStart, slot.slotEnd).map { it.pageStart }, portion.pages)
+            plan = PlannerReadingProgress.setPrayerSlotCompleted(plan, 1, slot.slotStart, slot.slotEnd, true)
+        }
+        assertTrue(portions(plan).isEmpty())
     }
     @Test fun fewerPagesThanPrayersDoesNotNotifyEmptySlots() {
-        assertEquals(listOf("Fajr", "Asr"), portions(plan(2)).map { it.prayer })
+        val initial = plan(2)
+        assertEquals("Fajr", portions(initial).single().prayer)
+        val first = PlannerReadingProgress.markPageRead(initial, 1, 1)
+        assertEquals("Asr", portions(first).single().prayer)
     }
     @Test fun explicitAndLegacyProgressBothStopCompletedPortions() {
         assertEquals(listOf(2), portions(plan().copy(assignmentReadPages = mapOf(1 to listOf(1)))).first().pages)
@@ -48,7 +56,40 @@ class PlannerReminderEngineTest {
         assertEquals("Dhuhr", portions(result.plan).first().prayer)
     }
     @Test fun staleCompletedDaysDoNotHideRebalancedWork() {
-        assertEquals(5, portions(plan().copy(completedDays = listOf(1))).size)
+        assertEquals("Fajr", portions(plan().copy(completedDays = listOf(1))).single().prayer)
+    }
+
+    @Test fun aLaterDeadlineCannotUnlockNotificationsWhenTheCurrentPrayerExpiresOrIsSnoozed() {
+        val current = portions().single()
+        assertEquals("Fajr", current.prayer)
+        assertNull(PlannerReminderEngine.next(portions(), settings, emptyMap(), at("13:00")))
+        val snoozed = mapOf(current.key to ReminderReceipt(1, at("05:30"), at("05:45")))
+        assertEquals("Fajr", PlannerReminderEngine.next(portions(), settings, snoozed, at("05:31"))!!.portion.prayer)
+    }
+
+    @Test fun savedLaterPagesAndUndoKeepNotificationTargetsOnTheFirstUnfinishedPrayer() {
+        val initial = plan().copy(lastReadPage = 8, assignmentReadPages = mapOf(1 to listOf(1, 3, 4)))
+        assertEquals(listOf(2), portions(initial).single().pages)
+        assertEquals("Fajr", portions(initial).single().prayer)
+        val complete = PlannerReadingProgress.markPageRead(initial, 1, 2)
+        assertEquals("Asr", portions(complete).single().prayer)
+        val undone = PlannerReadingProgress.setPrayerSlotCompleted(complete, 1, 0, 2, false)
+        assertEquals("Fajr", portions(undone).single().prayer)
+    }
+
+    @Test fun laterAssignmentsCannotNotifyAheadOfUnfinishedEarlierWork() {
+        val initial = plan()
+        val later = initial.assignments.single().copy(dayNumber = 2, date = date.plusDays(1).toString())
+        val combined = initial.copy(assignments = initial.assignments + later)
+        assertEquals(1, portions(combined).single().day)
+        val overdue = combined.copy(assignments = listOf(initial.assignments.single().copy(date = date.minusDays(4).toString()), later))
+        assertTrue(portions(overdue).isEmpty())
+    }
+
+    @Test fun selectedPrayersUseTheSameCanonicalOrderAsTheDashboard() {
+        val result = PlannerReminderEngine.portions(plan(), settings, listOf("Isha", "Dhuhr"), "after", at("05:00"), zone)
+        assertEquals("Dhuhr", result.single().prayer)
+        assertEquals((1..5).toList(), result.single().pages)
     }
     @Test fun sharedSurahBoundaryStillRemindsForTheUnreadItem() {
         val original = plan(2)

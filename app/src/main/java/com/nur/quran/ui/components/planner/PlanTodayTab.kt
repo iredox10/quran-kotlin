@@ -40,7 +40,6 @@ fun PlanTodayTab(
     todaySessionSeconds: Long,
     prayerSlots: List<PrayerSlot>,
     onStartReading: () -> Unit,
-    onMarkPrayerDone: (PrayerSlot) -> Unit,
     onUndoPrayer: (PrayerSlot) -> Unit,
     onShareProgress: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -319,8 +318,7 @@ fun PlanTodayTab(
                                         .size(32.dp)
                                         .clip(CircleShape)
                                         .border(1.5.dp, hBoneDark, CircleShape)
-                                        .background(hWhite)
-                                        .clickable { onMarkPrayerDone(slot) },
+                                        .background(hWhite),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
